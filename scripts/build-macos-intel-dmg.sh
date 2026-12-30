@@ -181,6 +181,17 @@ if [ -f "$APP_BUNDLE/Contents/MacOS/TypstRuntime/binaries/$RID/typst" ]; then
   chmod +x "$APP_BUNDLE/Contents/MacOS/TypstRuntime/binaries/$RID/typst"
 fi
 
+echo "==> Verifying bundled architectures for $RID..."
+for bin in \
+  "$APP_BUNDLE/Contents/MacOS/$MAIN_EXE" \
+  "$APP_BUNDLE/Contents/MacOS/libe_sqlite3.dylib" \
+  "$APP_BUNDLE/Contents/MacOS/PhotinoX.Native.dylib" \
+  "$APP_BUNDLE/Contents/MacOS/TypstRuntime/binaries/$RID/typst"; do
+  if [ -f "$bin" ]; then
+    file "$bin"
+  fi
+done
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
