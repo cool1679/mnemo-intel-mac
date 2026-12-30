@@ -155,7 +155,8 @@ if [ -d "$PUBLISH_DIR/TypstRuntime/typst-packages" ]; then
     cd "$PUBLISH_DIR/TypstRuntime"
     (cd typst-packages && zip -qrX ../typst-packages.zip .)
     rm -rf typst-packages
-    unzip -l typst-packages.zip | grep -q ' preview/mitex/[^/]*/typst.toml$'
+    zip_entries="$(unzip -Z1 typst-packages.zip)"
+    printf '%s\n' "$zip_entries" | grep -Eq '^preview/mitex/[^/]+/typst\.toml$'
   )
 fi
 
@@ -249,14 +250,19 @@ if [ "$SIGN_IDENTITY" != "-" ]; then
   codesign_args+=(--timestamp)
 fi
 
-echo "==> Signing Mach-O binaries inside $APP_NAME.app (identity: $SIGN_IDENTITY)..."
+asset_codesign_args=(--force --sign "$SIGN_IDENTITY")
+if [ "$SIGN_IDENTITY" != "-" ]; then
+  asset_codesign_args+=(--timestamp)
+fi
+
+echo "==> Signing Mach-O binaries and bundle files inside $APP_NAME.app/Contents/MacOS (identity: $SIGN_IDENTITY)..."
 find "$APP_BUNDLE/Contents/MacOS" -type f \
   ! -path "$APP_BUNDLE/Contents/MacOS/$MAIN_EXE" \
-  ! -path "$APP_BUNDLE/Contents/MacOS/wwwroot/*" \
-  ! -path "*/fonts/*" \
   -print0 | while IFS= read -r -d '' f; do
   if file -b "$f" | grep -q 'Mach-O'; then
     codesign "${codesign_args[@]}" "$f"
+  else
+    codesign "${asset_codesign_args[@]}" "$f"
   fi
 done
 

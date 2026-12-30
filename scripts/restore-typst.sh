@@ -63,10 +63,17 @@ url="$base_url/$asset"
 echo "Downloading $url ..."
 curl -fsSL "$url" -o "$tmp/$asset"
 
-echo "$sha256  $tmp/$asset" | sha256sum -c - >/dev/null 2>&1 \
-  || { actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"; \
-       echo "Checksum mismatch for $asset." >&2; \
-       echo "  expected $sha256" >&2; echo "  actual   $actual" >&2; exit 1; }
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "$sha256  $tmp/$asset" | sha256sum -c - >/dev/null 2>&1 \
+    || { actual="$(sha256sum "$tmp/$asset" | cut -d' ' -f1)"; \
+         echo "Checksum mismatch for $asset." >&2; \
+         echo "  expected $sha256" >&2; echo "  actual   $actual" >&2; exit 1; }
+else
+  echo "$sha256  $tmp/$asset" | shasum -a 256 -c - >/dev/null 2>&1 \
+    || { actual="$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)"; \
+         echo "Checksum mismatch for $asset." >&2; \
+         echo "  expected $sha256" >&2; echo "  actual   $actual" >&2; exit 1; }
+fi
 echo "Checksum OK."
 
 mkdir -p "$tmp/x"
