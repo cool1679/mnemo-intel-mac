@@ -1,0 +1,711 @@
+# Builds and publishes a release from a tag.
+#
+# The tag decides everything: v0.8.0 is a stable release, v0.8.0-beta.1 and v0.8.0-rc.1
+# are beta, v0.8.0-alpha.1 and v0.8.0-nightly.* are nightly. Nothing is packed until the
+# tests pass, so a tag on a broken commit fails here rather than on someone's machine.
+#
+# Semver sorts prerelease labels alphabetically, so 0.8.0-nightly.14 is below 0.8.0-rc.1.
+# Once a version has an rc or a release, nightlies are numbered as prereleases of the next
+# version (v0.8.1-nightly.1). The meta job refuses a tag that would read as a downgrade.
+#
+# The release itself is the update feed: Velopack publishes releases.{channel}.json
+# alongside the packages, and the app reads it from there. The feed is also kept as a
+# workflow artifact so a bad publish can be inspected without downloading a release.
+name: Release packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  # nightly.yml calls this after pushing its own tag, because a tag the workflow token pushes
+  # does not start a workflow. The run then builds the caller's commit, which is the one the
+  # tag points at.
+  workflow_call:
+    inputs:
+      tag:
+        description: "The tag to release, such as v0.9.0-nightly.3"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+# The tag this run releases, whichever way it was started. Every step reads it from here.
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  # Read once, here, so the build and the two publish jobs cannot disagree about what
+  # this tag means.
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      semver: ${{ steps.tag.outputs.semver }}
+      prefix: ${{ steps.tag.outputs.prefix }}
+      channel: ${{ steps.tag.outputs.channel }}
+      channels: ${{ steps.tag.outputs.channels }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      # Tags are v1.2.3; NuGet / MSBuild Version must be semver without the leading v.
+      # AssemblyVersion and FileVersion cannot carry a prerelease suffix, so the numeric
+      # part is resolved separately and passed as VersionPrefix.
+      #
+      # The channel mapping mirrors UpdateChannels.ForVersion: a version says how mature
+      # a build is, a channel says how close to development the user chose to sit, and
+      # more than one version state can share a track. A finished release publishes to
+      # Beta as well as Stable, otherwise Beta users sit on the last prerelease of a
+      # version that has already shipped.
+      - name: Resolve the version and channel from the tag
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          SEMVER="${TAG#v}"
+          PREFIX="${SEMVER%%-*}"
+          PREFIX="${PREFIX%%+*}"
+
+          SUFFIX="${SEMVER#"$PREFIX"}"
+          LABEL="${SUFFIX#-}"
+          LABEL="${LABEL%%.*}"
+          LABEL="${LABEL%%+*}"
+          LABEL="$(printf '%s' "$LABEL" | tr '[:upper:]' '[:lower:]')"
+
+          case "$LABEL" in
+            "")                      CHANNEL=stable;  CHANNELS="stable beta"; PRERELEASE=false ;;
+            nightly*|alpha*|dev*)    CHANNEL=nightly; CHANNELS="nightly";     PRERELEASE=true  ;;
+            *)                       CHANNEL=beta;    CHANNELS="beta";        PRERELEASE=true  ;;
+          esac
+
+          echo "semver=$SEMVER" >> "$GITHUB_OUTPUT"
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "channels=$CHANNELS" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "$TAG is a $CHANNEL release, published to: $CHANNELS"
+
+      # A nightly must sort above every tag, a beta above every stable and beta tag, a
+      # stable above every stable tag. ls-remote lists the names without deepening the clone.
+      - uses: actions/checkout@v4
+
+      - name: Refuse a tag that sorts below an existing release
+        shell: bash
+        env:
+          TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          git ls-remote --tags --refs origin | python3 scripts/release_version_guard.py "$TAG"
+
+  build:
+    needs: meta
+    # One leg per shipped platform, each packing on its own runner: vpk builds for the OS it
+    # is running on, so there is no cross-target flag to lean on here.
+    #
+    # macOS and Linux are new and neither has been through a real install yet, which is what
+    # the nightly channel is for. Do not put either in front of people on a stable tag until
+    # a nightly of the same commit has been installed and launched on that platform.
+    #
+    # fail-fast stays off so every platform runs to the end and all failures show in one run.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: win-x64
+            os: windows-latest
+            mainexe: Mnemo.Host.exe
+            packIcon: Mnemo.Host/Branding/Default/mnemo.ico
+          - rid: osx-arm64
+            os: macos-latest
+            mainexe: Mnemo.Host
+            # Written by "Build the macOS icon" below, because vpk wants an icns and the
+            # repo has no way to produce one on a Windows machine.
+            packIcon: build/Mnemo.icns
+          - rid: osx-x64
+            os: macos-15-intel
+            mainexe: Mnemo.Host
+            packIcon: build/Mnemo.icns
+          - rid: linux-x64
+            os: ubuntu-latest
+            mainexe: Mnemo.Host
+            packIcon: Mnemo.Host/Branding/Default/mnemo-256.png
+    runs-on: ${{ matrix.os }}
+    env:
+      PACK_ID: Mnemo.Desktop.V2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          # Exact, not a major, and it has to stay in step with the node development runs
+          # on. npm writes the lockfile's optional platform packages differently from one
+          # version to the next, and npm ci rejects a lockfile another npm wrote, so the
+          # release can only install what the machine that generated the lockfile produced.
+          # A floating major silently picks up a different npm and fails the build in four
+          # seconds with a package that looks missing but is not.
+          node-version: "24.11.1"
+          cache: npm
+          cache-dependency-path: mnemo-web/package-lock.json
+
+      - name: Restore vpk tool
+        run: dotnet tool restore
+
+      - name: Install web dependencies
+        working-directory: mnemo-web
+        run: npm ci
+
+      # Restore before tests and publish: the project only copies an existing binary, and PDF
+      # tests skip without it.
+      - name: Restore the Typst binary
+        shell: pwsh
+        run: ./scripts/restore-typst.ps1 -Rid ${{ matrix.rid }}
+
+      # Each platform must pass its tests before packing. Publishing also requires a Windows
+      # package.
+      - name: Lint the web UI
+        working-directory: mnemo-web
+        run: npm run lint
+
+      - name: Typecheck the web UI
+        working-directory: mnemo-web
+        run: npx tsc -b
+
+      - name: Test the web UI
+        working-directory: mnemo-web
+        run: npm test
+
+      - name: Test the solution
+        run: dotnet test MnemoApp.sln -c Release
+
+      # The published host serves this from wwwroot, so it has to exist before the publish
+      # that copies it in. No dist means an app that starts and shows nothing.
+      - name: Build the web UI
+        working-directory: mnemo-web
+        run: npm run build
+
+      # The notes are the CHANGELOG section named for this tag. Release candidates can reuse
+      # the matching finished release section so the rehearsal exercises the real copy.
+      # Nightlies keep the short fallback unless they have a section of their own.
+      - name: Collect the release notes
+        shell: bash
+        env:
+          SEMVER: ${{ needs.meta.outputs.semver }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          notes=build/release-notes.md
+          collect_notes() {
+            awk -v heading="## $1" '
+              $0 == heading { found = 1; next }
+              found && /^## / { exit }
+              found { print }
+            ' CHANGELOG.md > "$notes"
+          }
+
+          collect_notes "$SEMVER"
+          case "$SEMVER" in
+            *-alpha.*|*-beta.*|*-rc.*)
+              if [ ! -s "$notes" ]; then
+                collect_notes "${SEMVER%%-*}"
+              fi
+              ;;
+          esac
+
+          if [ ! -s "$notes" ]; then
+            printf 'Mnemo %s\n' "$SEMVER" > "$notes"
+          fi
+          cat "$notes"
+
+      # vpk wants an icns on macOS, and nothing in the repo can produce one from Windows,
+      # so it is built here from the 1024px macOS render of the default logo. sips and
+      # iconutil are both part of macOS, so this needs nothing installed.
+      - name: Build the macOS icon
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=Mnemo.Host/Branding/Default/mnemo-1024.png
+          iconset=build/Mnemo.iconset
+          mkdir -p "$iconset"
+          # Each entry is the name iconutil expects, then the pixel size to render it at.
+          for entry in icon_16x16=16 icon_16x16@2x=32 icon_32x32=32 icon_32x32@2x=64 \
+                       icon_128x128=128 icon_128x128@2x=256 icon_256x256=256 \
+                       icon_256x256@2x=512 icon_512x512=512 icon_512x512@2x=1024; do
+            sips -z "${entry#*=}" "${entry#*=}" "$src" --out "$iconset/${entry%=*}.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o build/Mnemo.icns
+          ls -l build/Mnemo.icns
+
+      # Sync needs the Google client built in. Without the secret (a fork, an unconfigured
+      # repository) the build carries none and the app says sync is not set up.
+      - name: Provide the Google client
+        shell: bash
+        env:
+          MNEMO_GOOGLE_OAUTH_CLIENT: ${{ secrets.MNEMO_GOOGLE_OAUTH_CLIENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MNEMO_GOOGLE_OAUTH_CLIENT" ]; then
+            echo "No Google client secret; building without sync."
+            exit 0
+          fi
+          file="$RUNNER_TEMP/google-oauth.json"
+          printf '%s' "$MNEMO_GOOGLE_OAUTH_CLIENT" > "$file"
+          echo "MNEMO_OAUTH_PROPERTY=-p:MnemoGoogleOAuthFile=$file" >> "$GITHUB_ENV"
+
+      - name: Publish
+        run: >
+          dotnet publish Mnemo.Host/Mnemo.Host.csproj -c Release -r ${{ matrix.rid }} --self-contained true
+          -p:Version=${{ needs.meta.outputs.semver }}
+          -p:VersionPrefix=${{ needs.meta.outputs.prefix }}
+          ${{ env.MNEMO_OAUTH_PROPERTY }}
+          -o publish
+
+      # A publish that quietly shipped no UI is worse than a failed build, and the csproj
+      # only warns so that ordinary builds and tests never need a web build.
+      - name: Verify the SPA was published
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "publish/wwwroot/index.html")) {
+            throw "publish/wwwroot/index.html is missing; the SPA did not reach the published output."
+          }
+
+      # codesign reads a dotted folder inside the app, like mitex/0.2.7, as a nested bundle and
+      # refuses to sign. The app unpacks this zip into a cache on first use.
+      - name: Zip the Typst packages (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd publish/TypstRuntime
+          (cd typst-packages && zip -qrX ../typst-packages.zip .)
+          rm -rf typst-packages
+          unzip -l typst-packages.zip | grep -q ' preview/mitex/[^/]*/typst.toml$'
+
+      # Pack writes an index listing everything it finds beside it, and the upload refuses
+      # to merge an index with one already published, so whatever is in this directory at
+      # pack time is the entire published history from here on. Pulling the current
+      # packages down first is what stops a release from unpublishing every earlier one.
+      # It also gives pack something to build delta packages against.
+      #
+      # The channel carries the RID because every platform's packages share one release
+      # and the channel is the only thing in an index asset's name. This has to match
+      # UpdateChannels.FeedName exactly or the app looks for an index nothing writes.
+      - name: Fetch the published packages
+        shell: bash
+        env:
+          CHANNELS: ${{ needs.meta.outputs.channels }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p vpk-out
+          for ch in $CHANNELS; do
+            feed="releases.${{ matrix.rid }}-$ch.json"
+            pre=""
+            [ "$ch" = stable ] || pre="--pre"
+            dotnet vpk download github --repoUrl "$REPO_URL" --channel "${{ matrix.rid }}-$ch" -o vpk-out --token "$GH_TOKEN" $pre
+
+            # download exits 0 whether the channel is empty or unreadable, and the two
+            # cases are a republished history apart. If any recent release carries this
+            # channel's index, the download had to bring something back.
+            published="$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+              "${{ github.api_url }}/repos/${{ github.repository }}/releases?per_page=10" \
+              | jq --arg f "$feed" '[.[] | select(.assets[]?.name == $f)] | length')"
+            if [ "$published" -gt 0 ] && ! ls vpk-out/*-"${{ matrix.rid }}-$ch"-*.nupkg >/dev/null 2>&1; then
+              echo "::error::$feed is published but nothing came back for ${{ matrix.rid }}-$ch"
+              exit 1
+            fi
+          done
+
+      # Loads the Developer ID certificates into a throwaway keychain and stores the notary
+      # credentials beside them. Without MACOS_APP_CERT_P12 this does nothing and the macOS
+      # build ships unsigned, as before.
+      - name: Set up macOS signing
+        id: macsign
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_APP_CERT_P12: ${{ secrets.MACOS_APP_CERT_P12 }}
+          MACOS_INSTALLER_CERT_P12: ${{ secrets.MACOS_INSTALLER_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MACOS_APP_CERT_P12" ]; then
+            echo "::warning::MACOS_APP_CERT_P12 is not set; the macOS build is unsigned."
+            exit 0
+          fi
+          for name in MACOS_INSTALLER_CERT_P12 MACOS_CERT_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set, and signing needs it alongside MACOS_APP_CERT_P12."
+              exit 1
+            fi
+          done
+          kc="$RUNNER_TEMP/mnemo-signing.keychain-db"
+          kcpass="$(uuidgen)"
+          security create-keychain -p "$kcpass" "$kc"
+          echo "keychain=$kc" >> "$GITHUB_OUTPUT"
+          # Notarization can take a while; keep the keychain unlocked for the whole job.
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          for p12 in "$MACOS_APP_CERT_P12" "$MACOS_INSTALLER_CERT_P12"; do
+            printf '%s' "$p12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+            security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" \
+              -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/productbuild -T /usr/bin/pkgbuild
+            rm -f "$RUNNER_TEMP/signing.p12"
+          done
+          # Lets codesign use the keys without a password prompt nobody can answer.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" login.keychain-db
+          # vpk calls notarytool without --keychain, so the profile has to be in the default one.
+          security default-keychain -d user -s "$kc"
+
+          # The identities carry the account holder's legal name; mask it before any later step prints it.
+          identities="$(security find-identity -v "$kc" | grep -o '"Developer ID [^"]*"' | tr -d '"' || true)"
+          while IFS= read -r identity; do
+            [ -n "$identity" ] || continue
+            name="${identity#*: }"
+            name="${name% (*}"
+            echo "::add-mask::$identity"
+            echo "::add-mask::$name"
+            for part in $name; do
+              [ "${#part}" -lt 3 ] || echo "::add-mask::$part"
+            done
+          done <<< "$identities"
+          if ! grep -q '^Developer ID Application: ' <<< "$identities" || ! grep -q '^Developer ID Installer: ' <<< "$identities"; then
+            echo "::error::Expected a Developer ID Application and a Developer ID Installer identity from the two certificate secrets."
+            exit 1
+          fi
+
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool store-credentials mnemo-notary \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" \
+            --keychain "$kc"
+          rm -f "$RUNNER_TEMP/notary.p8"
+
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # Signs the loose native binaries, such as the bundled Typst, which notarization rejects
+      # unsigned. The main executable is left to vpk, which adds the JIT entitlements .NET needs.
+      - name: Sign the published binaries (macOS)
+        if: steps.macsign.outputs.signed == 'true'
+        shell: bash
+        env:
+          SIGN_KEYCHAIN: ${{ steps.macsign.outputs.keychain }}
+        run: |
+          set -euo pipefail
+          SIGN_APP="$(security find-identity -v -p codesigning "$SIGN_KEYCHAIN" | grep -m1 -o '"Developer ID Application: [^"]*"' | tr -d '"' || true)"
+          [ -n "$SIGN_APP" ] || { echo "::error::No Developer ID Application identity in the signing keychain."; exit 1; }
+          find publish -type f ! -path publish/Mnemo.Host ! -path 'publish/wwwroot/*' ! -path '*/fonts/*' \
+            -print0 | while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q '^Mach-O'; then
+              codesign --force --timestamp --options runtime --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_APP" "$f"
+            fi
+          done
+
+      # One pack per channel, all into the same directory: Velopack puts the channel in
+      # every file name it writes, so the tracks sit side by side without colliding.
+      #
+      # With signing set up, vpk signs the macOS bundle with .NET's entitlements, then notarizes
+      # and staples it.
+      - name: Pack (Velopack)
+        shell: bash
+        env:
+          CHANNELS: ${{ needs.meta.outputs.channels }}
+          SEMVER: ${{ needs.meta.outputs.semver }}
+          SIGNED: ${{ steps.macsign.outputs.signed }}
+          SIGN_KEYCHAIN: ${{ steps.macsign.outputs.keychain }}
+        run: |
+          set -euo pipefail
+          sign=()
+          if [ "$SIGNED" = true ]; then
+            app="$(security find-identity -v -p codesigning "$SIGN_KEYCHAIN" | grep -m1 -o '"Developer ID Application: [^"]*"' | tr -d '"' || true)"
+            installer="$(security find-identity -v "$SIGN_KEYCHAIN" | grep -m1 -o '"Developer ID Installer: [^"]*"' | tr -d '"' || true)"
+            [ -n "$app" ] && [ -n "$installer" ] || { echo "::error::A Developer ID identity is missing from the signing keychain."; exit 1; }
+            sign=(--signAppIdentity "$app" --signInstallIdentity "$installer"
+                  --notaryProfile mnemo-notary --keychain "$SIGN_KEYCHAIN")
+          fi
+          # Velopack takes one title and one author, with no per-language values. Both are the
+          # product name, which is the same in every language.
+          for ch in $CHANNELS; do
+            dotnet vpk pack \
+              --packId "$PACK_ID" \
+              --packTitle Mnemo \
+              --packAuthors Mnemo \
+              --packVersion "$SEMVER" \
+              --runtime ${{ matrix.rid }} \
+              --packDir publish \
+              --mainExe ${{ matrix.mainexe }} \
+              --icon ${{ matrix.packIcon }} \
+              --releaseNotes build/release-notes.md \
+              -o vpk-out \
+              --channel "${{ matrix.rid }}-$ch" \
+              ${sign[@]+"${sign[@]}"}
+          done
+
+      - name: Portable zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "publish/*" -DestinationPath "vpk-out/Mnemo-Portable-${{ matrix.rid }}.zip" -Force
+
+      # tar rather than zip, because a plain zip drops the executable bit an unpacked copy
+      # needs to run. The macOS zip below is made with ditto, which keeps it.
+      - name: Portable tarball (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: tar -czf "vpk-out/Mnemo-Portable-${{ matrix.rid }}.tar.gz" -C publish .
+
+      # vpk's portable zip holds the finished Mnemo.app, signed and notarized when signing is
+      # set up, where publish/ is only the loose unsigned files.
+      - name: Portable zip (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: cp "vpk-out/$PACK_ID-${{ matrix.rid }}-${{ needs.meta.outputs.channel }}-Portable.zip" "vpk-out/Mnemo-Portable-${{ matrix.rid }}.zip"
+
+      # Wrap the finished Mnemo.app (signed and notarized when signing is set up) into a drag-to-
+      # Applications DMG so users can install via DMG in addition to the Velopack .pkg installer.
+      - name: DMG installer (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/dmg-stage-${{ matrix.rid }}"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          ditto -x -k "vpk-out/Mnemo-Portable-${{ matrix.rid }}.zip" "$stage"
+          if [ ! -d "$stage/Mnemo.app" ]; then
+            echo "::error::Mnemo.app was not found inside vpk-out/Mnemo-Portable-${{ matrix.rid }}.zip"
+            exit 1
+          fi
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname "Mnemo" -srcfolder "$stage" -ov -format UDZO "vpk-out/Mnemo-${{ matrix.rid }}.dmg"
+          rm -rf "$stage"
+
+      # Fail here if packaging produced no installer matching the publish patterns.
+      - name: List the packed artifacts
+        shell: bash
+        run: ls -l vpk-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vpk-${{ matrix.rid }}
+          path: vpk-out/**
+
+      - name: Remove the signing keychain
+        if: always() && steps.macsign.outputs.keychain != ''
+        shell: bash
+        run: security delete-keychain "${{ steps.macsign.outputs.keychain }}"
+
+  # This is the publish. Everything the app needs to find and install an update lands
+  # here: the packages, and the releases.{rid}-{channel}.json index that lists them.
+  publish-update-feed:
+    needs: [meta, build]
+    # A release goes out for every platform or for none. If one platform fails, nothing is
+    # published, and the fix ships as the next tag.
+    if: ${{ !cancelled() && needs.meta.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      PACK_ID: Mnemo.Desktop.V2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore vpk tool
+        run: dotnet tool restore
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: vpk-*
+          merge-multiple: false
+
+      # Require Windows before any upload, so Windows users are never offered a release without a
+      # compatible download.
+      - name: Require the Windows packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! ls artifacts/vpk-win-x64/*.nupkg >/dev/null 2>&1; then
+            echo "::error::the win-x64 leg packed nothing, so this tag cannot be released"
+            exit 1
+          fi
+
+      # One upload per RID and channel, in sequence. The first creates the release and
+      # the rest attach to it, which is what --merge permits; running them in parallel
+      # would have several of them racing to create the same tag.
+      - name: Upload the packages and the feed
+        shell: bash
+        env:
+          CHANNELS: ${{ needs.meta.outputs.channels }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # An if rather than "test && assign": under set -e a false test would end the
+          # whole list nonzero and take the step down with it on every stable release.
+          pre=""
+          if [ "$PRERELEASE" = true ]; then
+            pre="--pre"
+          fi
+
+          # Whichever legs actually produced packages, rather than a second list of RIDs to
+          # keep in step with the build matrix.
+          shopt -s nullglob
+          dirs=(artifacts/vpk-*)
+          if [ ${#dirs[@]} -eq 0 ]; then
+            echo "::error::no build artifacts arrived, so there is nothing to publish"
+            exit 1
+          fi
+
+          for src in "${dirs[@]}"; do
+            rid="$(basename "$src")"
+            rid="${rid#vpk-}"
+            echo "publishing $rid"
+            for ch in $CHANNELS; do
+              dotnet vpk upload github \
+                -o "$src" \
+                --channel "$rid-$ch" \
+                --repoUrl "$REPO_URL" \
+                --token "$GH_TOKEN" \
+                --tag "${{ env.RELEASE_TAG }}" \
+                --releaseName "${{ env.RELEASE_TAG }}" \
+                --targetCommitish "${{ github.sha }}" \
+                --merge \
+                --publish $pre
+            done
+          done
+
+  # After the feed, so the release already exists and this only adds to it. Only the tag's
+  # own channel installer is copied, because Velopack bakes the channel into it and a beta
+  # installer on a stable release would put whoever ran it on the beta track.
+  upload-to-release:
+    needs: [meta, publish-update-feed]
+    if: ${{ !cancelled() && needs['publish-update-feed'].result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      PACK_ID: Mnemo.Desktop.V2
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: vpk-*
+          merge-multiple: false
+
+      # Linux has no -Setup file: vpk's installer there is the AppImage, named
+      # {packId}-{rid}-{channel}.AppImage.
+      - name: Give the installers plain names
+        shell: bash
+        env:
+          CHANNEL: ${{ needs.meta.outputs.channel }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p installers
+          for src in artifacts/vpk-*; do
+            rid="$(basename "$src")"
+            rid="${rid#vpk-}"
+            found=0
+            for f in "$src"/*-"$CHANNEL"-Setup.*; do
+              cp "$f" "installers/Mnemo-Setup-$rid.${f##*.}"
+              found=1
+            done
+            for f in "$src"/*-"$CHANNEL".AppImage; do
+              cp "$f" "installers/Mnemo-$rid.AppImage"
+              found=1
+            done
+            [ "$found" = 1 ] || { echo "::error::$rid has no $CHANNEL installer"; exit 1; }
+          done
+          ls -l installers
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          prerelease: ${{ needs.meta.outputs.prerelease }}
+          # The curated notes are what the in-app update prompt shows; the release page also
+          # gets the commit list appended, which is the part worth reading on a nightly.
+          generate_release_notes: true
+          files: |
+            artifacts/**/Mnemo-*.dmg
+            artifacts/**/Mnemo-Portable-*.zip
+            artifacts/**/Mnemo-Portable-*.tar.gz
+            installers/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # vpk's upload put every installer it built on the release, named after the pack id and
+      # with the channel baked in. They come off only now, after the plain-named ones above are
+      # up, so the published release is never without an installer. The update feed reads only
+      # the nupkgs and the releases json, so it never needs these files.
+      #
+      # Velopack's own portable zip goes too, so each platform has one portable download.
+      # On macOS the Mnemo-Portable zip is a renamed copy of it.
+      - name: Take the pack-id downloads off the release page
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          api="${{ github.api_url }}/repos/${{ github.repository }}"
+
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" "$api/releases/tags/${{ env.RELEASE_TAG }}" \
+            | jq -r --arg pack "$PACK_ID-" '
+                .assets[]
+                | select(.name | startswith($pack))
+                | select((.name | test("-Setup\\.")) or (.name | test("-Portable\\.")) or (.name | test("\\.AppImage$")))
+                | "\(.id) \(.name)"' \
+            | while read -r id name; do
+                echo "removing $name"
+                curl -sS -X DELETE -H "Authorization: Bearer $GH_TOKEN" "$api/releases/assets/$id"
+              done
+
+      # Hash the final published installer and portable assets so the list reflects the platforms
+      # that succeeded.
+      - name: Publish checksums for the downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ env.RELEASE_TAG }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloads
+          gh release download "$TAG" --repo "$REPO" --dir downloads --clobber \
+            --pattern 'Mnemo-*'
+          # Write outside the directory to exclude the checksum file itself; use bare names for
+          # sha256sum -c.
+          ( cd downloads && sha256sum -- * ) > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$REPO" --clobber
+
+  upload-update-feed-artifact:
+    needs: [meta, build]
+    if: ${{ !cancelled() && needs.meta.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: vpk-*
+          merge-multiple: false
+
+      - name: Upload update feed files
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-feed-${{ needs.meta.outputs.channel }}-${{ env.RELEASE_TAG }}
+          path: |
+            artifacts/**/*.nupkg
+            artifacts/**/RELEASES-*
+            artifacts/**/releases.*.json
+            artifacts/**/assets.*.json
+          if-no-files-found: error

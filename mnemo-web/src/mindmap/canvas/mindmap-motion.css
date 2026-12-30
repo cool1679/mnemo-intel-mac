@@ -1,0 +1,5 @@
+/* Chromium only because WebKit rasters a promoted layer at its untransformed size and blurs it. */
+:root[data-engine="chromium"] .mm-world[data-mm-motion],
+:root[data-engine="chromium"] [data-mm-motion] .mm-node {
+  will-change: transform;
+}

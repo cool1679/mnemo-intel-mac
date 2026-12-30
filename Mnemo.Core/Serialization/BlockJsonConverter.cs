@@ -1,0 +1,476 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Mnemo.Core.Formatting;
+using Mnemo.Core.Models;
+
+namespace Mnemo.Core.Serialization;
+
+/// <summary>Reads legacy <c>inlineRuns</c> / <c>content</c> and writes canonical <c>spans</c> + <c>payload</c>.</summary>
+public sealed class BlockJsonConverter : JsonConverter<Block>
+{
+    private static bool TryGetPropertyCaseInsensitive(JsonElement element, string propertyName, out JsonElement value) =>
+        InlineSpanJson.TryGetPropertyCaseInsensitive(element, propertyName, out value);
+
+    private static bool TryReadBlockType(JsonElement typeEl, out BlockType blockType)
+    {
+        if (typeEl.ValueKind == JsonValueKind.String
+            && Enum.TryParse(typeEl.GetString(), ignoreCase: true, out blockType))
+            return true;
+
+        if (typeEl.ValueKind == JsonValueKind.Number
+            && typeEl.TryGetInt32(out var numeric)
+            && Enum.IsDefined(typeof(BlockType), numeric))
+        {
+            blockType = (BlockType)numeric;
+            return true;
+        }
+
+        blockType = default;
+        return false;
+    }
+
+    public override Block? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var doc = JsonDocument.ParseValue(ref reader);
+        return ReadBlock(doc.RootElement, options);
+    }
+
+    private static Block ReadBlock(JsonElement root, JsonSerializerOptions options)
+    {
+        var block = new Block();
+
+        block.Id = ReadString(root, "id", block.Id);
+        block.Sid = ReadString(root, "sid", block.Sid);
+        if (TryGetPropertyCaseInsensitive(root, "type", out var typeEl))
+        {
+            if (TryReadBlockType(typeEl, out BlockType bt))
+                block.Type = bt;
+            else if (typeEl.ValueKind == JsonValueKind.String && typeEl.GetString() is { Length: > 0 } token)
+                block.UnknownType = token;
+        }
+        if (TryGetPropertyCaseInsensitive(root, "order", out var orderEl)
+            && orderEl.ValueKind == JsonValueKind.Number && orderEl.TryGetInt32(out var order))
+            block.Order = order;
+
+        if (TryGetPropertyCaseInsensitive(root, "meta", out var metaEl) && metaEl.ValueKind == JsonValueKind.Object && metaEl.GetPropertyCount() > 0)
+            block.Meta = JsonSerializer.Deserialize<Dictionary<string, object>>(metaEl.GetRawText(), options) ?? new();
+
+        if (TryGetPropertyCaseInsensitive(root, "children", out var chEl) && chEl.ValueKind == JsonValueKind.Array)
+            block.Children = chEl.EnumerateArray()
+                .Where(child => child.ValueKind == JsonValueKind.Object)
+                .Select(child => ReadBlock(child, options))
+                .ToList();
+
+        string? legacyContent = TryGetPropertyCaseInsensitive(root, "content", out var contentProp) && contentProp.ValueKind == JsonValueKind.String
+            ? contentProp.GetString()
+            : null;
+
+        if (TryGetPropertyCaseInsensitive(root, "payload", out var payloadEl))
+        {
+            block.Payload = ReadPayload(payloadEl, out var unknownPayload);
+            block.UnknownPayloadJson = unknownPayload;
+        }
+        else
+        {
+            block.Payload = PayloadFromLegacyMeta(block.Type, block.Meta, legacyContent);
+        }
+
+        if (TryGetPropertyCaseInsensitive(root, "spans", out var spansEl) && spansEl.ValueKind == JsonValueKind.Array)
+            block.Spans = ReadSpans(spansEl);
+        else if (TryGetPropertyCaseInsensitive(root, "inlineRuns", out var runsEl) && runsEl.ValueKind == JsonValueKind.Array)
+            block.Spans = LegacyRunsToSpans(runsEl);
+        else if (legacyContent != null)
+            block.Spans = new List<InlineSpan> { InlineSpan.Plain(legacyContent) };
+        else
+            block.Spans = new List<InlineSpan> { InlineSpan.Plain(string.Empty) };
+
+        if (block.Type == BlockType.Code && block.Payload is CodePayload cp
+            && string.IsNullOrEmpty(InlineSpanText.FlattenDisplay(block.Spans).Trim()) && !string.IsNullOrEmpty(cp.Source))
+            block.Spans = new List<InlineSpan> { InlineSpan.Plain(cp.Source) };
+
+        if (block.Type == BlockType.Equation)
+            block.Spans = new List<InlineSpan> { InlineSpan.Plain(string.Empty) };
+
+        if (block.Type is BlockType.Page or BlockType.Database)
+            block.Spans = new List<InlineSpan> { InlineSpan.Plain(string.Empty) };
+
+        block.Spans = InlineSpanFormatApplier.Normalize(block.Spans);
+        return block;
+    }
+
+    private static string ReadPageReferenceNoteId(JsonElement el) =>
+        ReadString(el, "referenceNoteId", ReadString(el, "reference_note_id"));
+
+    /// <summary>An unknown kind is kept as raw JSON so a newer block does not make its note unreadable.</summary>
+    private static BlockPayload ReadPayload(JsonElement el, out string? unknownJson)
+    {
+        unknownJson = null;
+        if (el.ValueKind != JsonValueKind.Object)
+            return new EmptyPayload();
+
+        // A kind that is not a string is unknown rather than empty or the next save would drop the payload.
+        var mistyped = TryGetPropertyCaseInsensitive(el, "kind", out var k)
+            && k.ValueKind is not (JsonValueKind.String or JsonValueKind.Null);
+        var known = mistyped ? null : ReadKnownPayload(el, ReadString(el, "kind").ToLowerInvariant());
+        if (known is not null)
+            return known;
+
+        unknownJson = el.GetRawText();
+        return new EmptyPayload();
+    }
+
+    private static BlockPayload? ReadKnownPayload(JsonElement el, string kind)
+    {
+        return kind switch
+        {
+            "equation" => new EquationPayload(ReadString(el, "latex")),
+            "image" => new ImagePayload(
+                ReadString(el, "path"),
+                ReadString(el, "alt"),
+                ReadDouble(el, "width", 0),
+                ReadString(el, "align", "left"),
+                ReadCrop(el)),
+            "code" => new CodePayload(
+                ReadString(el, "language", "csharp"),
+                ReadString(el, "source"),
+                TryGetPropertyCaseInsensitive(el, "wrap", out var wrp) && wrp.ValueKind == JsonValueKind.True,
+                TryGetPropertyCaseInsensitive(el, "numbers", out var nums) && nums.ValueKind == JsonValueKind.True,
+                ReadString(el, "caption")),
+            "checklist" => new ChecklistPayload(
+                TryGetPropertyCaseInsensitive(el, "checked", out var ch) && ch.ValueKind == JsonValueKind.True),
+            "twocolumn" => new TwoColumnPayload(
+                ReadDouble(el, "splitRatio", 0.5)),
+            "page" => new PagePayload(ReadPageReferenceNoteId(el)),
+            "database" => new DatabasePayload(
+                TryGetPropertyCaseInsensitive(el, "databaseId", out var dbId) && dbId.ValueKind == JsonValueKind.String
+                    ? dbId.GetString() ?? string.Empty
+                    : string.Empty),
+            "sketch" => new SketchPayload(
+                ReadDouble(el, "width", 0),
+                ReadString(el, "align", "left")),
+            "table" => new TablePayload(
+                ReadDoubleArray(el, "columnWidths"),
+                ReadHeaderFlags(el, "headerRows", "headerRow"),
+                ReadHeaderFlags(el, "headerColumns", "headerCol"),
+                TryGetPropertyCaseInsensitive(el, "fullWidth", out var tfw) && tfw.ValueKind == JsonValueKind.True),
+            "tablecell" => new TableCellPayload(ReadString(el, "fill")),
+            "callout" => new CalloutPayload(
+                ReadString(el, "emoji"),
+                ReadString(el, "tone", "note")),
+            "empty" => new EmptyPayload(),
+            "" => new EmptyPayload(),
+            _ => null
+        };
+    }
+
+    private static ImageCrop? ReadCrop(JsonElement el) =>
+        TryGetPropertyCaseInsensitive(el, "crop", out var crop) ? ImageCropJson.Read(crop) : null;
+
+    private static string ReadString(JsonElement el, string propertyName, string fallback = "") =>
+        InlineSpanJson.ReadString(el, propertyName, fallback);
+
+    private static double ReadDouble(JsonElement el, string propertyName, double fallback)
+    {
+        return TryGetPropertyCaseInsensitive(el, propertyName, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetDouble(out var number)
+            ? number
+            : fallback;
+    }
+
+    private static int ReadInt32(JsonElement el, string propertyName, int fallback)
+    {
+        return TryGetPropertyCaseInsensitive(el, propertyName, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out var number)
+            ? number
+            : fallback;
+    }
+
+    private static List<double> ReadDoubleArray(JsonElement el, string propertyName)
+    {
+        var list = new List<double>();
+        if (!TryGetPropertyCaseInsensitive(el, propertyName, out var arr) || arr.ValueKind != JsonValueKind.Array)
+            return list;
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Number && item.TryGetDouble(out var value))
+                list.Add(value);
+        }
+
+        return list;
+    }
+
+    /// <summary>The legacy single flag means the first one is a header.</summary>
+    private static List<bool> ReadHeaderFlags(JsonElement el, string arrayName, string legacyName)
+    {
+        if (TryGetPropertyCaseInsensitive(el, arrayName, out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            var list = new List<bool>();
+            foreach (var item in arr.EnumerateArray())
+                list.Add(item.ValueKind == JsonValueKind.True);
+            return list;
+        }
+
+        return TryGetPropertyCaseInsensitive(el, legacyName, out var legacy) && legacy.ValueKind == JsonValueKind.True
+            ? new List<bool> { true }
+            : new List<bool>();
+    }
+
+    private static List<InlineSpan> ReadSpans(JsonElement arr)
+    {
+        var list = InlineSpanJson.ReadSpans(arr);
+        return list.Count == 0 ? new List<InlineSpan> { InlineSpan.Plain(string.Empty) } : list;
+    }
+
+    private static void WriteBoolArray(Utf8JsonWriter writer, string propertyName, IReadOnlyList<bool>? values)
+    {
+        writer.WritePropertyName(propertyName);
+        writer.WriteStartArray();
+        if (values is not null)
+        {
+            foreach (var value in values)
+                writer.WriteBooleanValue(value);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static void WriteCrop(Utf8JsonWriter writer, ImageCrop crop)
+    {
+        writer.WritePropertyName("crop");
+        ImageCropJson.Write(writer, crop);
+    }
+
+    private static void WritePayload(Utf8JsonWriter writer, BlockPayload payload)
+    {
+        writer.WriteStartObject();
+        switch (payload)
+        {
+            case EmptyPayload:
+                writer.WriteString("kind", "empty");
+                break;
+            case EquationPayload eq:
+                writer.WriteString("kind", "equation");
+                writer.WriteString("latex", eq.Latex);
+                break;
+            case ImagePayload img:
+                writer.WriteString("kind", "image");
+                writer.WriteString("path", img.Path);
+                writer.WriteString("alt", img.Alt);
+                writer.WriteNumber("width", img.Width);
+                writer.WriteString("align", img.Align);
+                // Written only when set so older images keep the same bytes.
+                if (img.Crop is { } crop)
+                    WriteCrop(writer, crop);
+                break;
+            case CodePayload code:
+                writer.WriteString("kind", "code");
+                writer.WriteString("language", code.Language);
+                writer.WriteString("source", code.Source);
+                // Written only when set so older code blocks keep the same bytes.
+                if (code.Wrap)
+                    writer.WriteBoolean("wrap", true);
+                if (code.Numbers)
+                    writer.WriteBoolean("numbers", true);
+                if (!string.IsNullOrEmpty(code.Caption))
+                    writer.WriteString("caption", code.Caption);
+                break;
+            case ChecklistPayload cl:
+                writer.WriteString("kind", "checklist");
+                writer.WriteBoolean("checked", cl.Checked);
+                break;
+            case TwoColumnPayload tc:
+                writer.WriteString("kind", "twoColumn");
+                writer.WriteNumber("splitRatio", tc.SplitRatio);
+                break;
+            case PagePayload pg:
+                writer.WriteString("kind", "page");
+                writer.WriteString("referenceNoteId", pg.ReferenceNoteId ?? string.Empty);
+                break;
+            case DatabasePayload db:
+                writer.WriteString("kind", "database");
+                writer.WriteString("databaseId", db.DatabaseId ?? string.Empty);
+                break;
+            case SketchPayload sk:
+                writer.WriteString("kind", "sketch");
+                writer.WriteNumber("width", sk.Width);
+                writer.WriteString("align", sk.Align);
+                break;
+            case TablePayload tbl:
+                writer.WriteString("kind", "table");
+                writer.WritePropertyName("columnWidths");
+                writer.WriteStartArray();
+                foreach (var width in tbl.ColumnWidths)
+                    writer.WriteNumberValue(width);
+                writer.WriteEndArray();
+                WriteBoolArray(writer, "headerRows", tbl.HeaderRows);
+                WriteBoolArray(writer, "headerColumns", tbl.HeaderColumns);
+                writer.WriteBoolean("fullWidth", tbl.FullWidth);
+                break;
+            case TableCellPayload cell:
+                writer.WriteString("kind", "tableCell");
+                writer.WriteString("fill", cell.Fill ?? string.Empty);
+                break;
+            case CalloutPayload co:
+                writer.WriteString("kind", "callout");
+                writer.WriteString("emoji", co.Emoji ?? string.Empty);
+                writer.WriteString("tone", string.IsNullOrEmpty(co.Tone) ? "note" : co.Tone);
+                break;
+            default:
+                throw new UnreachableException($"Unknown block payload type: {payload.GetType().Name}");
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static BlockPayload PayloadFromLegacyMeta(BlockType type, Dictionary<string, object> meta, string? legacyContent)
+    {
+        switch (type)
+        {
+            case BlockType.Equation:
+                return new EquationPayload(ReadMetaString(meta, "equationLatex"));
+            case BlockType.Code:
+                return new CodePayload(
+                    ReadMetaString(meta, "language"),
+                    legacyContent ?? string.Empty);
+            case BlockType.Image:
+                return new ImagePayload(
+                    ReadMetaString(meta, "imagePath"),
+                    ReadMetaString(meta, "imageAlt"),
+                    ReadMetaDouble(meta, "imageWidth"),
+                    ReadMetaString(meta, "imageAlign"));
+            case BlockType.Checklist:
+                return new ChecklistPayload(ReadMetaBool(meta, "checked"));
+            case BlockType.TwoColumn:
+                return new TwoColumnPayload(NormalizeSplitRatio(ReadMetaDouble(meta, "columnSplitRatio")));
+            case BlockType.Page:
+                return new PagePayload(ReadMetaString(meta, "reference_note_id"));
+            default:
+                return new EmptyPayload();
+        }
+    }
+
+    private static string ReadMetaString(Dictionary<string, object> meta, string key)
+    {
+        if (!meta.TryGetValue(key, out var v) || v == null) return string.Empty;
+        if (v is string s) return s;
+        if (v is JsonElement je && je.ValueKind == JsonValueKind.String) return je.GetString() ?? string.Empty;
+        return v.ToString() ?? string.Empty;
+    }
+
+    private static double ReadMetaDouble(Dictionary<string, object> meta, string key)
+    {
+        if (!meta.TryGetValue(key, out var v) || v == null) return 0;
+        if (v is double d) return d;
+        if (v is int i) return i;
+        if (v is JsonElement je && je.ValueKind == JsonValueKind.Number && je.TryGetDouble(out var x)) return x;
+        return 0;
+    }
+
+    private static bool ReadMetaBool(Dictionary<string, object> meta, string key)
+    {
+        if (!meta.TryGetValue(key, out var v) || v == null) return false;
+        if (v is bool b) return b;
+        if (v is JsonElement je)
+            return je.ValueKind == JsonValueKind.True;
+        return false;
+    }
+
+    private static double NormalizeSplitRatio(double raw)
+    {
+        if (raw <= 0 || raw >= 1 || double.IsNaN(raw))
+            return 0.5;
+        return Math.Clamp(raw, 0.1, 0.9);
+    }
+
+    private static List<InlineSpan> LegacyRunsToSpans(JsonElement runsEl)
+    {
+        var list = new List<InlineSpan>();
+        foreach (var el in runsEl.EnumerateArray())
+        {
+            if (el.ValueKind != JsonValueKind.Object)
+                continue;
+            var text = ReadString(el, "text");
+            TextStyle style = default;
+            string? eq = null;
+            if (TryGetPropertyCaseInsensitive(el, "style", out var st) && st.ValueKind == JsonValueKind.Object)
+            {
+                style = InlineSpanJson.ReadStyleObject(st, out eq);
+            }
+
+            if (!string.IsNullOrEmpty(eq))
+                list.Add(new EquationSpan(EquationLatexNormalizer.Normalize(eq), style));
+            else
+                list.Add(new TextSpan(text, style));
+        }
+
+        return list.Count == 0 ? new List<InlineSpan> { InlineSpan.Plain(string.Empty) } : list;
+    }
+
+    public override void Write(Utf8JsonWriter writer, Block value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", value.Id);
+
+        // Written only once assigned so unmigrated notes keep their bytes.
+        if (!string.IsNullOrEmpty(value.Sid))
+            writer.WriteString("sid", value.Sid);
+
+        // An unreadable type or payload is written back as it arrived.
+        writer.WriteString("type", value.UnknownType ?? value.Type.ToString());
+        writer.WriteNumber("order", value.Order);
+
+        writer.WritePropertyName("spans");
+        InlineSpanJson.WriteSpans(writer, value.Spans);
+
+        writer.WritePropertyName("payload");
+        if (value.UnknownPayloadJson is { Length: > 0 } rawPayload)
+        {
+            writer.WriteRawValue(rawPayload);
+        }
+        else
+        {
+            var payloadToWrite = value.Payload;
+            if (value.Type == BlockType.TwoColumn && payloadToWrite is EmptyPayload)
+                payloadToWrite = new TwoColumnPayload(NormalizeSplitRatio(ReadMetaDouble(value.Meta ?? new Dictionary<string, object>(), "columnSplitRatio")));
+            if (value.Type == BlockType.Page && payloadToWrite is EmptyPayload)
+                payloadToWrite = new PagePayload(ReadMetaString(value.Meta ?? new Dictionary<string, object>(), "reference_note_id"));
+            WritePayload(writer, payloadToWrite);
+        }
+
+        writer.WritePropertyName("meta");
+        if (value.Type == BlockType.TwoColumn)
+        {
+            var m = new Dictionary<string, object>(value.Meta ?? new Dictionary<string, object>());
+            m.Remove("columnSplitRatio");
+            JsonSerializer.Serialize(writer, m, options);
+        }
+        else if (value.Type == BlockType.Page)
+        {
+            var m = new Dictionary<string, object>(value.Meta ?? new Dictionary<string, object>());
+            m.Remove("reference_note_id");
+            JsonSerializer.Serialize(writer, m, options);
+        }
+        else if (value.Type == BlockType.Image)
+        {
+            var m = new Dictionary<string, object>(value.Meta ?? new Dictionary<string, object>());
+            foreach (var k in new[] { "imagePath", "imageAlt", "imageWidth", "imageAlign" })
+                m.Remove(k);
+            JsonSerializer.Serialize(writer, m, options);
+        }
+        else
+            JsonSerializer.Serialize(writer, value.Meta, options);
+
+        if (value.Children is { Count: > 0 })
+        {
+            writer.WritePropertyName("children");
+            JsonSerializer.Serialize(writer, value.Children, options);
+        }
+
+        writer.WriteEndObject();
+    }
+}

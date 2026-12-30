@@ -1,0 +1,72 @@
+import { AppIcon } from "@/components/icon/AppIcon"
+import { useT } from "@/i18n/useT"
+
+import { Body, Dash, Foot, Head, Stat, useWidgetTitle } from "../../parts"
+import type { WidgetProps } from "../registry"
+import { WidgetError, WidgetLoading } from "../states"
+import { RETENTION_DAYS, useFlashcardMemory } from "./useFlashcardMemory"
+
+const NS = "WidgetRetention"
+
+export function FlashcardMemoryWidget({ instance, manifest, renderColumns }: WidgetProps) {
+  const t = useT()
+  const title = useWidgetTitle(manifest)
+  const memory = useFlashcardMemory()
+
+  if (memory.state !== "ready") {
+    return (
+      <Body>
+        <Head title={title} icon="target" />
+        {memory.state === "loading" ? (
+          <WidgetLoading rows={2} />
+        ) : memory.state === "error" ? (
+          <WidgetError onRetry={memory.retry} />
+        ) : (
+          <Stat faint value={<Dash />} />
+        )}
+      </Body>
+    )
+  }
+
+  const windowLabel = t(NS, "WindowDays", { 0: RETENTION_DAYS })
+  const percent = `${memory.retentionPercent}%`
+
+  if (renderColumns < 2) {
+    return (
+      <Body>
+        <Head title={title} icon="target" />
+        <Stat value={percent} />
+        <Foot>{windowLabel}</Foot>
+      </Body>
+    )
+  }
+
+  const tall = instance.size.rows >= 2
+  const rising = memory.trendDelta >= 0
+
+  return (
+    <Body>
+      <Head title={title} icon="target" />
+      <div className="flex min-h-0 flex-1 items-stretch gap-7">
+        <div className="flex shrink-0 flex-col">
+          <Stat value={percent} scale={tall ? 1.6 : 34 / 28} />
+          <Foot className="pt-3">{windowLabel}</Foot>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col justify-end">
+          {tall && memory.trendDeckName !== "" && (
+            <p className="mb-2 truncate text-[12.5px] text-ink-3">{memory.trendDeckName}</p>
+          )}
+          <p className="flex items-center gap-1.5 text-[12.5px] text-ink-3">
+            <AppIcon name={rising ? "trending-up" : "trending-down"} size={14} strokeWidth={1.9} className="shrink-0" />
+            <span className="truncate">
+              {t(NS, "TrendFormat", {
+                0: `${rising ? "+" : ""}${memory.trendDelta.toFixed(1)}`,
+                1: memory.trendDays,
+              })}
+            </span>
+          </p>
+        </div>
+      </div>
+    </Body>
+  )
+}

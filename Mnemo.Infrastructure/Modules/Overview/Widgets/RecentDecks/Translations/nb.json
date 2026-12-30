@@ -1,0 +1,12 @@
+{
+  "RecentDecks": {
+    "Title": "Nylige dekk",
+    "Description": "Nylig studerte kortstokker.",
+    "EmptyWindow": "Ingen kortstokker studert i denne perioden.",
+    "SettingDaysToShow": "Dager som vises",
+    "SettingSortBy": "Sorter etter",
+    "SettingSortByDate": "Sist studert",
+    "SettingSortByStudyCount": "Mest studert",
+    "SettingLimit": "Antall dekk"
+  }
+}

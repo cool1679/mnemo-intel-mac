@@ -1,0 +1,174 @@
+import { memo } from "react"
+
+import type { CardViewDto } from "@/api/types"
+import { AppIcon } from "@/components/icon/AppIcon"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import { useRowMoveTo } from "@/flashcards/components/row-move-to"
+import { LEECH_LAPSES } from "@/flashcards/leeches"
+import { useT } from "@/i18n/useT"
+import { cn } from "@/lib/utils"
+
+import { StateTag, cardStateKind } from "../../bits"
+import { backCell, dueLabel, frontPreview, typeMarker } from "../cards"
+import { SelectStrip, STRIP_HOVER } from "@/components/ui/select-strip"
+import { BACK_CELL, ROW_GRID } from "./rowLayout"
+
+export interface CardRowActions {
+  onEdit: (id: string) => void
+  onFlag: (id: string, value: boolean) => void
+  onSuspend: (id: string, value: boolean) => void
+  /** Opens the deck picker for one card at the point its context menu was opened. */
+  onChooseDeck: (id: string, at: { x: number; y: number }) => void
+  onReschedule: (id: string) => void
+  onDelete: (id: string) => void
+}
+
+export const CardRow = memo(function CardRow({
+  view,
+  selected,
+  onToggleSelect,
+  canMove,
+  actions,
+  now,
+  introDay,
+}: {
+  view: CardViewDto
+  selected: boolean
+  onToggleSelect: (id: string) => void
+  /** Whether there is another deck to move the card to. */
+  canMove: boolean
+  actions: CardRowActions
+  now: number
+  introDay?: number | null
+}) {
+  const t = useT()
+  const moveTo = useRowMoveTo((at) => actions.onChooseDeck(card.id, at))
+  const fc = (key: string, params?: Record<string, string | number>) => t("Flashcards", key, params)
+
+  const { card, schedule } = view
+  const suspended = card.state === "suspended"
+  const due = dueLabel(view, now, fc, introDay)
+  const front = frontPreview(card.front)
+  const marker = typeMarker(card.type)
+  const leech = schedule.lapses >= LEECH_LAPSES
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          role="row"
+          {...moveTo.trigger}
+          data-card-id={card.id}
+          onDoubleClick={() => actions.onEdit(card.id)}
+          className={cn(
+            ROW_GRID,
+            "group/card h-11 cursor-pointer border-b border-line-soft transition-colors",
+            selected ? "bg-frame-active" : "hover:bg-frame-hover",
+            suspended && "opacity-55",
+          )}
+          style={{ transitionDuration: "var(--duration-instant)" }}
+        >
+          <SelectStrip onToggle={() => onToggleSelect(card.id)}>
+            <Checkbox
+              checked={selected}
+              onToggle={() => onToggleSelect(card.id)}
+              label={front}
+              className={selected ? undefined : STRIP_HOVER}
+            />
+          </SelectStrip>
+
+          <AppIcon
+            name="common/flag"
+            size={12}
+            className={cn(
+              "shrink-0",
+              // The source SVG has fill none. The fill is forced on here.
+              card.isFlagged ? "text-state-due fill-current" : "text-transparent",
+            )}
+          />
+
+          <span className="flex min-w-0 items-center gap-1.5">
+            {marker ? (
+              <AppIcon
+                name={marker.icon}
+                size={13}
+                className="shrink-0 text-ink-icon"
+                title={marker.labelKey ? fc(marker.labelKey) : undefined}
+              />
+            ) : null}
+            <span className={cn("truncate text-[13px]", suspended ? "text-ink-3" : "text-ink")} title={card.front}>
+              {front}
+            </span>
+          </span>
+
+          <span className={cn(BACK_CELL, "truncate text-[13px] text-ink-3")} title={card.back}>
+            {backCell(card.type, card.back, fc("OcclusionNoLabel"))}
+          </span>
+
+          <StateTag state={cardStateKind(card, schedule)} />
+
+          <span
+            className={cn("text-right text-[12.5px]", due.isDue ? "font-medium text-state-due" : "text-ink-2")}
+          >
+            {due.text}
+          </span>
+
+          <span
+            className={cn(
+              "text-right text-[12.5px] tabular-nums",
+              leech ? "font-medium text-state-learn" : "text-ink-3",
+            )}
+            title={leech ? fc("LeechHint") : undefined}
+          >
+            {schedule.lapses}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => actions.onEdit(card.id)}
+            title={fc("EditCard")}
+            aria-label={fc("EditCard")}
+            className={cn(
+              "grid size-7 shrink-0 place-items-center rounded-md text-ink-3 transition-opacity",
+              "hover:bg-frame-active hover:text-ink",
+              "opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100",
+            )}
+          >
+            <AppIcon name="pencil" size={14} />
+          </button>
+        </div>
+      </ContextMenuTrigger>
+
+      <ContextMenuContent opensDialog={moveTo.opensDialog}>
+        <ContextMenuItem icon="flyout/rename" onSelect={() => actions.onEdit(card.id)}>
+          {fc("EditCard")}
+        </ContextMenuItem>
+        <ContextMenuItem icon="common/flag" onSelect={() => actions.onFlag(card.id, !card.isFlagged)}>
+          {fc("RowFlagToggle")}
+        </ContextMenuItem>
+        <ContextMenuItem icon="common/pause" onSelect={() => actions.onSuspend(card.id, !suspended)}>
+          {fc("RowSuspendToggle")}
+        </ContextMenuItem>
+        <ContextMenuItem icon="clock" onSelect={() => actions.onReschedule(card.id)}>
+          {fc("RowReschedule")}
+        </ContextMenuItem>
+        {canMove ? (
+          <ContextMenuItem icon="common/folder" onSelect={moveTo.choose}>
+            {fc("MoveToDeck")}
+          </ContextMenuItem>
+        ) : null}
+        <ContextMenuSeparator />
+        <ContextMenuItem icon="common/trash" danger onSelect={() => actions.onDelete(card.id)}>
+          {fc("DeleteCard")}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  )
+})

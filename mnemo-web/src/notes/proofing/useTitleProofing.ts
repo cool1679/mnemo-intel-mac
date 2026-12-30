@@ -1,0 +1,124 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import { isDictionaryLoading, type ProofingClient } from './client';
+import {
+  proofingClient,
+  useAddNoteIgnore,
+  useAddPersonalWord,
+  useProofingNoteIgnores,
+  useProofingPersonalWords,
+} from './status';
+import { fixesOf, suggestWithFixes, type ProofingActions } from './proofing-actions';
+import type { ProofingIssue } from './types';
+
+export const TITLE_SEGMENT_ID = 'title:0';
+
+export interface UseTitleProofingOptions {
+  readonly noteId: string;
+  readonly title: string;
+  /** The body marks are live so the title follows. */
+  readonly active: boolean;
+  readonly languages: readonly string[];
+  /** Called once a word is added or ignored so the body can drop it too. */
+  readonly onWordResolved?: (word: string) => void;
+  readonly client?: ProofingClient;
+}
+
+export type TitleProofingActions = Omit<ProofingActions<ProofingIssue>, 'apply'>;
+
+export interface TitleProofing {
+  readonly text: string;
+  readonly issues: readonly ProofingIssue[];
+  readonly actions: TitleProofingActions;
+}
+
+const NO_ISSUES: readonly ProofingIssue[] = [];
+
+export function useTitleProofing(options: UseTitleProofingOptions): TitleProofing {
+  const { noteId, title, active, onWordResolved } = options;
+  const client = options.client ?? proofingClient;
+  const languagesKey = options.languages.join(',');
+  const [answer, setAnswer] = useState<{ text: string; issues: readonly ProofingIssue[] }>({
+    text: '',
+    issues: NO_ISSUES,
+  });
+
+  const personalQuery = useProofingPersonalWords(active);
+  const ignoresQuery = useProofingNoteIgnores(active ? noteId : undefined);
+  const personal = personalQuery.data?.words;
+  const ignored = ignoresQuery.data?.words;
+  // Asking before both lists are in would answer twice on mount.
+  const listsReady = !personalQuery.isPending && !ignoresQuery.isPending;
+  const wordsKey = useMemo(
+    () => `${personal?.map((entry) => entry.word).join('\n') ?? ''}\n\n${ignored?.join('\n') ?? ''}`,
+    [personal, ignored],
+  );
+
+  useEffect(() => {
+    if (!active || title.trim().length === 0 || languagesKey === '') {
+      setAnswer({ text: '', issues: NO_ISSUES });
+      return;
+    }
+    if (!listsReady) return;
+
+    const controller = new AbortController();
+    void client
+      .check(
+        { languages: languagesKey.split(','), noteId, paragraphs: [{ id: TITLE_SEGMENT_ID, text: title }] },
+        controller.signal,
+      )
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        const issues = response.paragraphs.find((paragraph) => paragraph.id === TITLE_SEGMENT_ID)?.issues ?? NO_ISSUES;
+        setAnswer({ text: title, issues });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        // A 503 means the dictionary is still loading so the next language poll asks again.
+        if (!isDictionaryLoading(error)) setAnswer({ text: '', issues: NO_ISSUES });
+      });
+    return () => controller.abort();
+  }, [active, title, languagesKey, noteId, client, wordsKey, listsReady]);
+
+  const { mutateAsync: addWord } = useAddPersonalWord();
+  const { mutateAsync: addIgnore } = useAddNoteIgnore(noteId);
+  const text = answer.text;
+
+  const actions = useMemo<TitleProofingActions>(() => {
+    const resolved = (word: string) => {
+      const folded = word.toLocaleLowerCase();
+      setAnswer((current) => ({
+        ...current,
+        issues: current.issues.filter((entry) => entry.text.toLocaleLowerCase() !== folded),
+      }));
+      onWordResolved?.(word);
+    };
+    return {
+      fixes: fixesOf,
+      suggest: (issue) =>
+        suggestWithFixes(
+          client,
+          {
+            languages: languagesKey.split(','),
+            noteId,
+            text,
+            start: issue.start,
+            end: issue.end,
+            ruleId: issue.ruleId,
+          },
+          issue,
+        ),
+      // Unscoped because a note can be checked in several languages.
+      addToDictionary: async (issue) => {
+        await addWord({ word: issue.text, language: null });
+        resolved(issue.text);
+      },
+      ignoreInNote: async (issue) => {
+        await addIgnore(issue.text);
+        resolved(issue.text);
+      },
+    };
+  }, [client, languagesKey, noteId, text, addWord, addIgnore, onWordResolved]);
+
+  return useMemo(() => ({ text, issues: answer.issues, actions }), [text, answer.issues, actions]);
+}

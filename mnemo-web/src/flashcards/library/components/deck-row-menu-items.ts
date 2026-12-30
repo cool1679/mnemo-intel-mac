@@ -1,0 +1,143 @@
+import type { IconName } from "@/components/icon/icon-registry"
+import { formatCount } from "@/i18n/plural"
+import type { TranslateFn } from "@/i18n/types"
+import type { DeckSummaryDto } from "@/api/types"
+
+// Handlers are injected to keep React and router imports out of this list.
+
+export interface DeckMenuItem {
+  readonly kind: "item"
+  readonly id: string
+  readonly label: string
+  readonly icon?: IconName
+  readonly hint?: string
+  readonly emphasis?: boolean
+  readonly danger?: boolean
+  readonly disabled?: boolean
+  readonly run?: () => void
+}
+
+export interface DeckMenuSubmenu {
+  readonly kind: "submenu"
+  readonly id: string
+  readonly label: string
+  readonly icon?: IconName
+  readonly hint?: string
+  readonly emphasis?: boolean
+  readonly items: readonly DeckMenuEntry[]
+}
+
+export interface DeckMenuSection {
+  readonly kind: "section"
+  readonly id: string
+  readonly label: string
+}
+
+export interface DeckMenuSeparator {
+  readonly kind: "separator"
+  readonly id: string
+}
+
+export type DeckMenuEntry = DeckMenuItem | DeckMenuSubmenu | DeckMenuSection | DeckMenuSeparator
+
+export interface DeckMenuHandlers {
+  readonly open: () => void
+  readonly peek: () => void
+  readonly review: () => void
+  readonly cramDue: () => void
+  readonly cramAll: () => void
+  readonly test: () => void
+  readonly rename: () => void
+  readonly reviewSettings: () => void
+  readonly export: () => void
+  readonly remove: () => void
+}
+
+export function deckMenuItems({
+  deck,
+  upToDate,
+  t,
+  on,
+}: {
+  deck: DeckSummaryDto
+  upToDate: boolean
+  t: TranslateFn
+  on: DeckMenuHandlers
+}): readonly DeckMenuEntry[] {
+  const fc = (key: string) => t("Flashcards", key)
+
+  return [
+    {
+      kind: "submenu",
+      id: "study",
+      label: fc("Study"),
+      icon: "common/play-filled",
+      items: [
+        {
+          kind: "item",
+          id: "study.review",
+          label: fc("SessionReview"),
+          icon: "common/play-filled",
+          hint: fc("StudyMenuHintReview"),
+          emphasis: !upToDate,
+          run: on.review,
+        },
+        { kind: "separator", id: "study.sep" },
+        { kind: "section", id: "study.practice", label: fc("StudyPracticeSectionHeader") },
+        {
+          kind: "submenu",
+          id: "study.cram",
+          label: fc("SessionCram"),
+          icon: "common/repeat",
+          hint: fc("StudyMenuHintCram"),
+          emphasis: upToDate,
+          items: [
+            { kind: "section", id: "study.cram.header", label: fc("StudyCramSectionHeader") },
+            {
+              kind: "item",
+              id: "study.cram.due",
+              label: fc("StudyCramDueCards"),
+              hint: formatCount(deck.dueCounts.total),
+              run: on.cramDue,
+            },
+            {
+              kind: "item",
+              id: "study.cram.all",
+              label: fc("StudyCramAllCards"),
+              hint: formatCount(deck.activeCards),
+              run: on.cramAll,
+            },
+          ],
+        },
+        {
+          kind: "item",
+          id: "study.test",
+          label: fc("SessionTest"),
+          icon: "common/pencil",
+          hint: fc("StudyMenuHintTest"),
+          run: on.test,
+        },
+      ],
+    },
+    { kind: "separator", id: "sep.open" },
+    { kind: "item", id: "open", label: fc("OpenDeck"), icon: "flyout/open", run: on.open },
+    { kind: "item", id: "peek", label: t("App", "PeekOpenInSidePeek"), icon: "common/panel-right", run: on.peek },
+    { kind: "item", id: "rename", label: fc("RenameDeck"), icon: "flyout/rename", run: on.rename },
+    {
+      kind: "item",
+      id: "export",
+      label: fc("Export"),
+      icon: "flyout/export",
+      run: on.export,
+    },
+    {
+      kind: "item",
+      id: "review-settings",
+      label: fc("ReviewSettingsMenu"),
+      icon: "settings-2",
+      run: on.reviewSettings,
+    },
+    { kind: "separator", id: "sep.delete" },
+    { kind: "item", id: "delete", label: fc("DeleteDeck"), icon: "common/trash", danger: true, run: on.remove },
+  ]
+}

@@ -1,0 +1,19 @@
+export const ROUTE_KEYS = [
+  "overview",
+  "notes",
+  "mindmap",
+  "flashcards",
+  "flashcard-browse",
+  "flashcard-deck",
+  "flashcard-session",
+  "flashcard-test",
+  "trash",
+] as const
+
+export type RouteKey = (typeof ROUTE_KEYS)[number]
+
+export const DEFAULT_ROUTE: RouteKey = "overview"
+
+export function isRouteKey(key: string): key is RouteKey {
+  return (ROUTE_KEYS as readonly string[]).includes(key)
+}

@@ -1,0 +1,112 @@
+import { useMemo } from "react"
+
+import { navigate } from "@/app/router"
+import { activeRoute } from "@/app/tabs/model"
+import { useTabs } from "@/app/tabs/store"
+import { useNewPage } from "@/components/shell/useNewPage"
+import { newDatabasePage } from "@/databases/new-database"
+import { useAggregateDueQuery, useCreateDeck, useDecksQuery } from "@/flashcards/api"
+import { sortDecks } from "@/flashcards/library/tree"
+import { studyNowRoute } from "@/flashcards/session/run"
+import { useT } from "@/i18n/useT"
+import { THEMES, type ThemePreference } from "@/lib/themes"
+import { useCreateLibraryFolder, useLibraryData } from "@/library/api"
+import { useNewMap } from "@/mindmap/library/useNewMap"
+import { openSettings } from "@/settings/dialog-store"
+import type { Choice, CommandId } from "@/search/commands"
+import { folderOfRoute } from "@/search/place"
+import { dialog } from "@/stores/dialog"
+import { useShellStore } from "@/stores/shell"
+import { useThemeStore } from "@/stores/theme"
+
+export interface CommandRunner {
+  run: (id: CommandId, arg?: string) => void
+  due: number
+  choices: (source: "decks" | "theme") => Choice[]
+}
+
+const GO: Partial<Record<CommandId, string>> = {
+  browse: "flashcard-browse",
+  "go-home": "overview",
+  "go-notes": "notes",
+  "go-decks": "flashcards",
+  "go-maps": "mindmap",
+  "go-trash": "trash",
+}
+
+export function useCommandRunner(): CommandRunner {
+  const t = useT()
+  const decks = useDecksQuery()
+  const due = useAggregateDueQuery().data?.total ?? 0
+  const library = useLibraryData()
+  const newPage = useNewPage()
+  const createDeck = useCreateDeck()
+  const { newMap } = useNewMap()
+  const createFolder = useCreateLibraryFolder()
+  const theme = useThemeStore((s) => s.preference)
+
+  return useMemo<CommandRunner>(() => {
+    const here = () => folderOfRoute(activeRoute(useTabs.getState()), library.items)
+
+    const ask = (title: string, defaultValue: string, placeholder: string) =>
+      dialog.prompt({ title, defaultValue, placeholder, confirmLabel: t("Common", "Create"), cancelLabel: t("Common", "Cancel") })
+
+    async function newDeck(): Promise<void> {
+      const name = (await ask(t("Flashcards", "NewDeck"), t("Flashcards", "DefaultDeckName"), t("Flashcards", "DeckNamePlaceholder")))?.trim()
+      if (!name) return
+      const created = await createDeck.mutateAsync({ name, folderId: here(), presetId: null })
+      navigate("flashcard-deck", created.id)
+    }
+
+    const makeMap = () => newMap(here())
+
+    async function newFolder(): Promise<void> {
+      const name = (await ask(t("Library", "NewFolder"), t("Library", "NewFolder"), ""))?.trim()
+      if (name) await createFolder.mutateAsync({ name, parentId: here() })
+    }
+
+    function study(): void {
+      const route = studyNowRoute(decks.data ?? [])
+      if (route) navigate("flashcard-session", ...route)
+      else navigate("flashcards")
+    }
+
+    return {
+      due,
+      run: (id, arg) => {
+        const route = GO[id]
+        if (id === "go-settings") openSettings()
+        else if (route) navigate(route)
+        else if (id === "new-page") void newPage(here())
+        else if (id === "new-database") void newDatabasePage(here())
+        else if (id === "new-deck") void newDeck()
+        else if (id === "new-map") void makeMap()
+        else if (id === "new-folder") void newFolder()
+        else if (id === "study") study()
+        else if (id === "cram" && arg) navigate("flashcard-session", arg, "cram", "due")
+        else if (id === "toggle-sidebar") useShellStore.getState().toggleSidebar()
+        else if (id === "theme" && arg) useThemeStore.getState().setPreference(arg as ThemePreference)
+      },
+      choices: (source) => {
+        if (source === "decks") {
+          const waiting = (decks.data ?? []).filter((deck) => deck.dueCounts.total > 0)
+          return sortDecks(waiting, "due").map((deck) => ({
+            value: deck.id,
+            label: deck.name,
+            icon: "square-stack",
+            trailing: String(deck.dueCounts.total),
+          }))
+        }
+        const named: Array<{ value: ThemePreference; label: string; swatch?: string; icon?: string }> = [
+          ...THEMES.map((info) => ({
+            value: info.id,
+            label: t("GlobalSearch", info.id === "dark" ? "ChoiceDark" : "ChoiceLight"),
+            swatch: info.surfaces.canvas,
+          })),
+          { value: "system", label: t("GlobalSearch", "ChoiceSystem"), icon: "monitor" },
+        ]
+        return named.map((entry) => ({ ...entry, current: entry.value === theme }))
+      },
+    }
+  }, [t, decks.data, due, library.items, newPage, createDeck, createFolder, newMap, theme])
+}

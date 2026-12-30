@@ -1,0 +1,18 @@
+{
+  "StudyGoals": {
+    "Title": "学習目標",
+    "Description": "1日または1週間の学習目標の進捗",
+    "CardsReviewed": "復習したカード",
+    "SessionsCompleted": "完了したセッション",
+    "MinutesStudied": "学習時間（分）",
+    "SettingGoalType": "目標期間",
+    "SettingGoalTypeDaily": "毎日",
+    "SettingGoalTypeWeekly": "毎週",
+    "SettingMetric": "最初に表示",
+    "SettingMetricCards": "カード",
+    "SettingMetricMinutes": "分",
+    "SettingTargetCards": "1日のカード数",
+    "SettingTargetSessions": "1日のセッション数",
+    "SettingTargetMinutes": "1日の学習時間（分）"
+  }
+}

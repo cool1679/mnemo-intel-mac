@@ -1,0 +1,55 @@
+import { AppIcon } from "@/components/icon/AppIcon"
+import { Button } from "@/components/ui/button"
+import { InfoTip } from "@/components/ui/info-tip"
+import { SearchField } from "@/components/ui/search-field"
+import { tPlural } from "@/i18n/plural"
+import { useT } from "@/i18n/useT"
+
+export function TrashHeader({
+  keepDays,
+  query,
+  onQueryChange,
+  hasEntries,
+  onEmpty,
+  emptyDisabled,
+}: {
+  keepDays: number
+  query: string
+  onQueryChange: (next: string) => void
+  hasEntries: boolean
+  onEmpty: () => void
+  emptyDisabled: boolean
+}) {
+  const t = useT()
+
+  return (
+    <div className="flex items-end gap-2.5 @max-[760px]:gap-2">
+      <h1 className="m-0 mb-1 text-[40px] font-bold leading-[1.2] tracking-[-0.022em] text-ink">
+        {t("Trash", "Title")}
+      </h1>
+      <InfoTip label={t("Trash", "TipLabel")} className="mb-[13px]">
+        {tPlural(t, "Trash", "TipBody", keepDays)}
+      </InfoTip>
+      <span className="flex-1" />
+      {hasEntries ? (
+        <>
+          <SearchField
+            value={query}
+            onChange={onQueryChange}
+            placeholder={t("Trash", "SearchPlaceholder")}
+            clearOnEscape
+            className="min-w-0 max-w-[220px] flex-1"
+          />
+          <Button
+            variant="ghost"
+            disabled={emptyDisabled}
+            onClick={onEmpty}
+            icon={<AppIcon name="trash-2" size={16} strokeWidth={1.7} />}
+          >
+            {t("Trash", "EmptyTrash")}
+          </Button>
+        </>
+      ) : null}
+    </div>
+  )
+}

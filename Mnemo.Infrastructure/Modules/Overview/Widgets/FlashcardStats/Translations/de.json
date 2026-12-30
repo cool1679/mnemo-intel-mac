@@ -1,0 +1,12 @@
+{
+  "FlashcardStats": {
+    "Title": "Aktivität",
+    "Description": "Gelernte Karten, Lernzeit und Serie über alle Modi hinweg",
+    "GalleryDescription": "Karten, Lernzeit und Serie",
+    "Subtitle": "Alle Lernmodi",
+    "MinutesToday": "Minuten heute",
+    "SessionsToday": "Sitzungen heute",
+    "TagStats": "#statistik",
+    "TagStreak": "#serie"
+  }
+}

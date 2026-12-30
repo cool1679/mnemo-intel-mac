@@ -1,0 +1,12 @@
+{
+  "RecentDecks": {
+    "Title": "最近使ったデッキ",
+    "Description": "最近学習したデッキ",
+    "EmptyWindow": "この期間に練習したデッキはありません",
+    "SettingDaysToShow": "表示する日数",
+    "SettingSortBy": "並べ替え",
+    "SettingSortByDate": "最終練習日",
+    "SettingSortByStudyCount": "練習回数",
+    "SettingLimit": "表示するデッキ数"
+  }
+}

@@ -1,0 +1,23 @@
+/* Each element must stay one box in the bare band or large maps slow down. */
+[data-lod="labels"] .mm-chrome,
+[data-lod="bare"] .mm-chrome {
+  display: none;
+}
+
+[data-lod="bare"] .mm-node:not(.mm-frame) > * {
+  display: none;
+}
+
+[data-lod="bare"] .mm-node:not(.mm-frame) {
+  background: var(--mm-marker, var(--line));
+  border-radius: 0;
+}
+
+[data-lod="bare"] .mm-node[data-selected]:not(.mm-frame) {
+  background: var(--accent);
+}
+
+[data-lod="bare"] .mm-frame .mm-label,
+[data-lod="bare"] [data-mm-edge-label] {
+  display: none;
+}

@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
+using Mnemo.Infrastructure.Storage;
+using Mnemo.Core.Models.Mindmap;
+using Mnemo.Core.Models.Trash;
+using Mnemo.Infrastructure.Services.Library;
+using Mnemo.Infrastructure.Services.Trash;
+
+namespace Mnemo.Infrastructure.Services.Mindmap.Persistence;
+
+/// <summary>Restoring only clears the mark because the row keeps its revision and folder.</summary>
+public sealed partial class MindmapStore : IMindmapTrashStore
+{
+    public Task<TrashSnapshot?> PrepareMapAsync(string mapId, CancellationToken cancellationToken = default) =>
+        ReadAsync(async connection =>
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = """
+                SELECT m.Title, f.Name FROM Mindmaps m
+                LEFT JOIN LibraryFolders f ON f.Id = m.FolderId AND f.TrashId IS NULL
+                WHERE m.Id = $id AND m.TrashId IS NULL;
+                """;
+            cmd.Parameters.AddWithValue("$id", mapId);
+            return await ReadMapSnapshotAsync(cmd, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    public Task<TrashSnapshot?> CaptureMapAsync(string mapId, string entryId, CancellationToken cancellationToken = default) =>
+        WriteAsync(async (writer, tx) =>
+        {
+            TrashSnapshot? snapshot;
+            await using (var read = writer.CreateCommand())
+            {
+                read.Transaction = tx;
+                // Also matches the entry's own mark so a repeat capture reports the same map.
+                read.CommandText = """
+                    SELECT m.Title, f.Name FROM Mindmaps m
+                    LEFT JOIN LibraryFolders f ON f.Id = m.FolderId AND f.TrashId IS NULL
+                    WHERE m.Id = $id AND (m.TrashId IS NULL OR m.TrashId = $entry);
+                    """;
+                read.Parameters.AddWithValue("$id", mapId);
+                read.Parameters.AddWithValue("$entry", entryId);
+                snapshot = await ReadMapSnapshotAsync(read, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (snapshot is null)
+                return null;
+
+            await using var mark = writer.CreateCommand();
+            mark.Transaction = tx;
+            mark.CommandText = "UPDATE Mindmaps SET TrashId = $entry WHERE Id = $id AND TrashId IS NULL;";
+            mark.Parameters.AddWithValue("$id", mapId);
+            mark.Parameters.AddWithValue("$entry", entryId);
+            await mark.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            HintMaps([mapId]);
+
+            return snapshot;
+        }, cancellationToken);
+
+    public Task<TrashRestore> RestoreMapAsync(string entryId, CancellationToken cancellationToken = default) =>
+        WriteAsync(async (writer, tx) =>
+        {
+            string? folderId;
+            string? liveFolderId;
+            string? liveFolderName;
+            bool folderHeld;
+
+            await using (var read = writer.CreateCommand())
+            {
+                read.Transaction = tx;
+                read.CommandText = """
+                    SELECT m.FolderId, live.Id, live.Name, held.Id FROM Mindmaps m
+                    LEFT JOIN LibraryFolders live ON live.Id = m.FolderId AND live.TrashId IS NULL
+                    LEFT JOIN LibraryFolders held ON held.Id = m.FolderId AND held.TrashId IS NOT NULL
+                    WHERE m.TrashId = $entry
+                    LIMIT 1;
+                    """;
+                read.Parameters.AddWithValue("$entry", entryId);
+
+                await using var reader = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    return new TrashRestore(TrashRestoreOutcome.Missing);
+
+                folderId = reader.IsDBNull(0) ? null : reader.GetString(0);
+                liveFolderId = reader.IsDBNull(1) ? null : reader.GetString(1);
+                liveFolderName = reader.IsDBNull(2) ? null : reader.GetString(2);
+                folderHeld = !reader.IsDBNull(3);
+            }
+
+            // The folder is held too so the caller must restore it first.
+            if (folderHeld)
+                return new TrashRestore(TrashRestoreOutcome.BlockedByContainer);
+
+            var rooted = folderId is not null && liveFolderId is null;
+
+            await HintEntryMapsAsync(writer, tx, entryId, cancellationToken).ConfigureAwait(false);
+            await using var clear = writer.CreateCommand();
+            clear.Transaction = tx;
+            clear.CommandText = rooted
+                ? "UPDATE Mindmaps SET TrashId = NULL, FolderId = NULL WHERE TrashId = $entry;"
+                : "UPDATE Mindmaps SET TrashId = NULL WHERE TrashId = $entry;";
+            clear.Parameters.AddWithValue("$entry", entryId);
+            await clear.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+            return rooted
+                ? new TrashRestore(TrashRestoreOutcome.Rooted)
+                : new TrashRestore(TrashRestoreOutcome.Restored, liveFolderId, liveFolderName);
+        }, cancellationToken);
+
+    public Task PurgeMapAsync(string entryId, CancellationToken cancellationToken = default) =>
+        WriteAsync(async (writer, tx) =>
+        {
+            HintMaps(await DestroyHeldMapsAsync(writer, tx, entryId, cancellationToken).ConfigureAwait(false));
+        }, cancellationToken);
+
+    public Task<bool> MapHoldsAsync(string entryId, CancellationToken cancellationToken = default) =>
+        ReadAsync(async connection =>
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = """
+                SELECT 1 FROM Mindmaps
+                WHERE TrashId = $entry
+                  AND NOT EXISTS (SELECT 1 FROM LibraryFolders WHERE TrashId = $entry)
+                LIMIT 1;
+                """;
+            cmd.Parameters.AddWithValue("$entry", entryId);
+            return await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null;
+        }, cancellationToken);
+
+    public Task<IReadOnlyCollection<string>> HeldMapEntryIdsAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync(async connection =>
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = """
+                SELECT DISTINCT m.TrashId FROM Mindmaps m
+                WHERE m.TrashId IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM LibraryFolders f WHERE f.TrashId = m.TrashId);
+                """;
+            return (IReadOnlyCollection<string>)await TrashSql.ReadStringsAsync(cmd, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    public Task ReleaseMapsAsync(IReadOnlyCollection<string> entryIds, CancellationToken cancellationToken = default) =>
+        WriteAsync(async (writer, tx) =>
+        {
+            foreach (var entryId in entryIds)
+                await HintEntryMapsAsync(writer, tx, entryId, cancellationToken).ConfigureAwait(false);
+            await TrashSql.ClearMarksAsync(writer, tx, "Mindmaps", entryIds, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    public Task<IReadOnlyList<string>> ListAllOwnedIdsAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync(async connection =>
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT Id FROM Mindmaps;";
+            return (IReadOnlyList<string>)await TrashSql.ReadStringsAsync(cmd, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+
+    public Task<MindmapDocument?> LoadAllOwnedAsync(string id, CancellationToken cancellationToken = default) =>
+        ReadAsync(async connection =>
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT Doc FROM Mindmaps WHERE Id = $id;";
+            cmd.Parameters.AddWithValue("$id", id);
+
+            var json = (string?)await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            return json is null ? null : MindmapDocumentSerializer.Deserialize(json);
+        }, cancellationToken);
+
+    public Task<IReadOnlySet<string>> HeldMapIdsAsync(CancellationToken cancellationToken = default) =>
+        ReadHeldIdsAsync("SELECT Id FROM Mindmaps WHERE TrashId IS NOT NULL;", cancellationToken);
+
+    public Task<IReadOnlySet<string>> HeldFolderIdsAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync(async connection =>
+            (IReadOnlySet<string>)(await LibraryFolderSql.HeldFolderIdsAsync(connection, null, cancellationToken).ConfigureAwait(false)).Keys.ToHashSet(StringComparer.Ordinal),
+            cancellationToken);
+
+    internal static async Task<int> CountLiveMapsInAsync(
+        SqliteConnection writer, SqliteTransaction? tx, string rootId, CancellationToken cancellationToken)
+    {
+        if (!await SqliteCommands.TableExistsAsync(writer, tx, "Mindmaps", cancellationToken).ConfigureAwait(false))
+            return 0;
+
+        await using var cmd = writer.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = $"""
+            {LibraryFolderSql.LiveSubtreeSql}
+            SELECT COUNT(*) FROM Mindmaps WHERE TrashId IS NULL AND FolderId IN (SELECT Id FROM Subtree);
+            """;
+        cmd.Parameters.AddWithValue("$id", rootId);
+        return Convert.ToInt32(await cmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+    }
+
+    /// <summary>Returns every map the entry holds and includes earlier marks.</summary>
+    internal static async Task<int> HoldMapsAsync(
+        SqliteConnection writer, SqliteTransaction tx, string entryId, CancellationToken cancellationToken)
+    {
+        if (!await SqliteCommands.TableExistsAsync(writer, tx, "Mindmaps", cancellationToken).ConfigureAwait(false))
+            return 0;
+
+        await using (var mark = writer.CreateCommand())
+        {
+            mark.Transaction = tx;
+            mark.CommandText = """
+                UPDATE Mindmaps SET TrashId = $entry
+                WHERE TrashId IS NULL
+                  AND FolderId IN (SELECT Id FROM LibraryFolders WHERE TrashId = $entry);
+                """;
+            mark.Parameters.AddWithValue("$entry", entryId);
+            await mark.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var count = writer.CreateCommand();
+        count.Transaction = tx;
+        count.CommandText = "SELECT COUNT(*) FROM Mindmaps WHERE TrashId = $entry;";
+        count.Parameters.AddWithValue("$entry", entryId);
+        return Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0);
+    }
+
+    internal static async Task RestoreMapsAsync(
+        SqliteConnection writer, SqliteTransaction tx, string entryId, CancellationToken cancellationToken)
+    {
+        if (await SqliteCommands.TableExistsAsync(writer, tx, "Mindmaps", cancellationToken).ConfigureAwait(false))
+            await TrashSql.ClearMarksAsync(writer, tx, "Mindmaps", [entryId], cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task ReleaseMapsAsync(
+        SqliteConnection writer, SqliteTransaction tx, IReadOnlyCollection<string> entryIds, CancellationToken cancellationToken)
+    {
+        if (await SqliteCommands.TableExistsAsync(writer, tx, "Mindmaps", cancellationToken).ConfigureAwait(false))
+            await TrashSql.ClearMarksAsync(writer, tx, "Mindmaps", entryIds, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task PurgeMapsAsync(
+        SqliteConnection writer, SqliteTransaction tx, string entryId, CancellationToken cancellationToken)
+    {
+        if (await SqliteCommands.TableExistsAsync(writer, tx, "Mindmaps", cancellationToken).ConfigureAwait(false))
+            await DestroyHeldMapsAsync(writer, tx, entryId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<IReadOnlySet<string>> ReadHeldIdsAsync(string sql, CancellationToken cancellationToken) =>
+        ReadAsync(async connection =>
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = sql;
+            var ids = await TrashSql.ReadStringsAsync(cmd, cancellationToken).ConfigureAwait(false);
+            return (IReadOnlySet<string>)new HashSet<string>(ids, StringComparer.Ordinal);
+        }, cancellationToken);
+
+    /// <summary>Destroys the maps the entry holds and returns which maps those were.</summary>
+    private static async Task<List<string>> DestroyHeldMapsAsync(
+        SqliteConnection writer,
+        SqliteTransaction tx,
+        string entryId,
+        CancellationToken cancellationToken)
+    {
+        var mapIds = new List<string>();
+
+        await using (var read = writer.CreateCommand())
+        {
+            read.Transaction = tx;
+            read.CommandText = "SELECT Id FROM Mindmaps WHERE TrashId = $entry;";
+            read.Parameters.AddWithValue("$entry", entryId);
+
+            await using var reader = await read.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                mapIds.Add(reader.GetString(0));
+        }
+
+        if (mapIds.Count == 0)
+            return mapIds;
+
+        for (var offset = 0; offset < mapIds.Count; offset += TrashSql.ChunkSize)
+        {
+            var chunk = mapIds.GetRange(offset, Math.Min(TrashSql.ChunkSize, mapIds.Count - offset));
+            await using var clear = writer.CreateCommand();
+            clear.Transaction = tx;
+
+            var names = new List<string>(chunk.Count);
+            for (var i = 0; i < chunk.Count; i++)
+            {
+                var name = $"$m{i}";
+                names.Add(name);
+                clear.Parameters.AddWithValue(name, chunk[i]);
+            }
+
+            clear.CommandText = $"DELETE FROM MindmapSearch WHERE MapId IN ({string.Join(", ", names)});";
+            await clear.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using (var delete = writer.CreateCommand())
+        {
+            delete.Transaction = tx;
+            delete.CommandText = "DELETE FROM Mindmaps WHERE TrashId = $entry;";
+            delete.Parameters.AddWithValue("$entry", entryId);
+            await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return mapIds;
+    }
+
+    /// <summary>Hints every map the entry holds at this point of the write.</summary>
+    private async Task HintEntryMapsAsync(SqliteConnection writer, SqliteTransaction tx, string entryId, CancellationToken cancellationToken)
+    {
+        if (_hints is null)
+            return;
+        await using var read = writer.CreateCommand();
+        read.Transaction = tx;
+        read.CommandText = "SELECT Id FROM Mindmaps WHERE TrashId = $entry;";
+        read.Parameters.AddWithValue("$entry", entryId);
+        HintMaps(await TrashSql.ReadStringsAsync(read, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task<TrashSnapshot?> ReadMapSnapshotAsync(SqliteCommand cmd, CancellationToken cancellationToken)
+    {
+        await using var reader = await cmd.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return null;
+
+        var title = reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
+        var origin = reader.IsDBNull(1) ? null : reader.GetString(1);
+        return new TrashSnapshot(title, origin, 0);
+    }
+}

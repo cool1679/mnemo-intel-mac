@@ -1,0 +1,32 @@
+import type { ComponentProps } from "react"
+
+import { AppIcon } from "@/components/icon/AppIcon"
+import { tPlural } from "@/i18n/plural"
+import { useT } from "@/i18n/useT"
+import { cn } from "@/lib/utils"
+
+type FooterChipProps = ComponentProps<"button"> & {
+  count: number
+  expandable: boolean
+}
+
+export function FooterChip({ count, expandable, className, ...rest }: FooterChipProps) {
+  const t = useT()
+  const text = tPlural(t, "Flashcards", "FactSavesAs", count)
+
+  return expandable ? (
+    <button
+      type="button"
+      {...rest}
+      className={cn(
+        "-ml-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-[13.5px] text-ink-2 outline-none transition-colors hover:bg-frame-hover focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:text-ink-3",
+        className,
+      )}
+    >
+      {text}
+      <AppIcon name="chevron-up" size={12} strokeWidth={2.4} className="text-ink-3" />
+    </button>
+  ) : (
+    <div className={cn("text-[13.5px] text-ink-3", className)}>{text}</div>
+  )
+}

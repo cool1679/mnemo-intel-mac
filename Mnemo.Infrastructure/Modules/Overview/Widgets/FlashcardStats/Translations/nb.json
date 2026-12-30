@@ -1,0 +1,12 @@
+{
+  "FlashcardStats": {
+    "Title": "Aktivitet",
+    "Description": "Studerte kort, studietid og rekke på tvers av alle moduser.",
+    "GalleryDescription": "Kort, studietid og rekke.",
+    "Subtitle": "Alle studiemoduser",
+    "MinutesToday": "Minutter i dag",
+    "SessionsToday": "Økter i dag",
+    "TagStats": "#statistikk",
+    "TagStreak": "#serier"
+  }
+}

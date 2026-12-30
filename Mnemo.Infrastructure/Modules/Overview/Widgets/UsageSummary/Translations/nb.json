@@ -1,0 +1,26 @@
+{
+  "UsageSummary": {
+    "Title": "Bruk",
+    "Description": "App-oppstarter, opprettede sider, repetisjoner og tid brukt i Mnemo.",
+    "Launches": "App-oppstarter (totalt)",
+    "NotesCreated": "Opprettede sider (totalt)",
+    "CardsReviewedMetric": "Kort gjennomgått",
+    "TimeSpentMetric": "Tid brukt",
+    "Practice": "Studietid",
+    "NotesEditor": "Tid i Notater",
+    "FlashcardsArea": "Tid i Flashkort",
+    "LabelWithPeriod": "{0}, {1} dager",
+    "DurationSeconds": "{0}s",
+    "DurationMinutes": "{0} min",
+    "DurationHoursMinutes": "{0}t {1}m",
+    "DurationHours": "{0}t",
+    "SettingPeriod": "Periode",
+    "SettingPeriod7": "Siste 7 dager",
+    "SettingPeriod14": "Siste 14 dager",
+    "SettingPeriod30": "Siste 30 dager",
+    "SettingPeriod90": "Siste 90 dager",
+    "SettingMetric": "Hovedstatistikk",
+    "SettingMetricReviews": "Kort gjennomgått",
+    "SettingMetricTime": "Tid brukt"
+  }
+}

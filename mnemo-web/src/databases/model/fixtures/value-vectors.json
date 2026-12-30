@@ -1,0 +1,6507 @@
+{
+  "note": "Shared by the C# and web tests. Cell and date json are compared as the source of truth for both codecs.",
+  "cells": [
+    {
+      "name": "text",
+      "json": "{\"t\":\"text\",\"v\":\"hello\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"text\",\"v\":\"hello\"}"
+    },
+    {
+      "name": "text with unicode and quote",
+      "json": "{\"t\":\"text\",\"v\":\"caf\\u00e9 \\\"x\\\"\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"text\",\"v\":\"café \\\"x\\\"\"}"
+    },
+    {
+      "name": "text with an emoji, a no-break space and a line separator",
+      "json": "{\"t\":\"text\",\"v\":\"a\\ud83d\\ude00\\u00a0b\\u2028c\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"text\",\"v\":\"a\\uD83D\\uDE00\\u00A0b\\u2028c\"}",
+      "hostOnly": true
+    },
+    {
+      "name": "url",
+      "json": "{\"t\":\"url\",\"v\":\"https://example.com/a?b=1\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"url\",\"v\":\"https://example.com/a?b=1\"}"
+    },
+    {
+      "name": "email",
+      "json": "{\"t\":\"email\",\"v\":\"a@b.co\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"email\",\"v\":\"a@b.co\"}"
+    },
+    {
+      "name": "phone",
+      "json": "{\"t\":\"phone\",\"v\":\"+47 123 45 678\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"phone\",\"v\":\"+47 123 45 678\"}"
+    },
+    {
+      "name": "empty text is valid and kept",
+      "json": "{\"t\":\"text\",\"v\":\"\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"text\",\"v\":\"\"}"
+    },
+    {
+      "name": "key order is normalised",
+      "json": "{\"v\":\"x\",\"t\":\"text\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"text\",\"v\":\"x\"}"
+    },
+    {
+      "name": "unknown keys beside t and v are kept",
+      "json": "{\"t\":\"text\",\"v\":\"x\",\"future\":{\"a\":[1,2]}}",
+      "valid": true,
+      "canonical": "{\"t\":\"text\",\"v\":\"x\",\"future\":{\"a\":[1,2]}}"
+    },
+    {
+      "name": "number",
+      "json": "{\"t\":\"number\",\"v\":1.5}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1.5}"
+    },
+    {
+      "name": "integer",
+      "json": "{\"t\":\"number\",\"v\":42}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":42}"
+    },
+    {
+      "name": "negative",
+      "json": "{\"t\":\"number\",\"v\":-12.5}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":-12.5}"
+    },
+    {
+      "name": "zero",
+      "json": "{\"t\":\"number\",\"v\":0}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0}"
+    },
+    {
+      "name": "negative zero becomes zero",
+      "json": "{\"t\":\"number\",\"v\":-0}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0}"
+    },
+    {
+      "name": "negative zero with fraction spelling",
+      "json": "{\"t\":\"number\",\"v\":-0.0}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0}"
+    },
+    {
+      "name": "trailing zero fraction",
+      "json": "{\"t\":\"number\",\"v\":1.0}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1}"
+    },
+    {
+      "name": "exponent 21 has a plus",
+      "json": "{\"t\":\"number\",\"v\":1e+21}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1e+21}"
+    },
+    {
+      "name": "exponent without a plus",
+      "json": "{\"t\":\"number\",\"v\":1e21}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1e+21}"
+    },
+    {
+      "name": "exponent with plus and capital",
+      "json": "{\"t\":\"number\",\"v\":1E+21}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1e+21}"
+    },
+    {
+      "name": "largest plain integer form",
+      "json": "{\"t\":\"number\",\"v\":123456789012345680000}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":123456789012345680000}"
+    },
+    {
+      "name": "written out below 1e21",
+      "json": "{\"t\":\"number\",\"v\":1e20}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":100000000000000000000}"
+    },
+    {
+      "name": "small exponent",
+      "json": "{\"t\":\"number\",\"v\":1e-7}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1e-7}"
+    },
+    {
+      "name": "smallest plain decimal",
+      "json": "{\"t\":\"number\",\"v\":0.000001}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0.000001}"
+    },
+    {
+      "name": "small written as decimal",
+      "json": "{\"t\":\"number\",\"v\":1e-6}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0.000001}"
+    },
+    {
+      "name": "largest double",
+      "json": "{\"t\":\"number\",\"v\":1.7976931348623157e308}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1.7976931348623157e+308}"
+    },
+    {
+      "name": "mantissa and exponent",
+      "json": "{\"t\":\"number\",\"v\":1.5e300}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":1.5e+300}"
+    },
+    {
+      "name": "smallest double",
+      "json": "{\"t\":\"number\",\"v\":5e-324}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":5e-324}"
+    },
+    {
+      "name": "2^53+1 rounds to a double",
+      "json": "{\"t\":\"number\",\"v\":9007199254740993}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":9007199254740992}"
+    },
+    {
+      "name": "shortest round trip digits",
+      "json": "{\"t\":\"number\",\"v\":0.30000000000000004}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0.30000000000000004}"
+    },
+    {
+      "name": "longer than shortest",
+      "json": "{\"t\":\"number\",\"v\":0.10000000000000000001}",
+      "valid": true,
+      "canonical": "{\"t\":\"number\",\"v\":0.1}"
+    },
+    {
+      "name": "select",
+      "json": "{\"t\":\"select\",\"v\":\"k3m9x2ab\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"select\",\"v\":\"k3m9x2ab\"}"
+    },
+    {
+      "name": "status",
+      "json": "{\"t\":\"status\",\"v\":\"k3m9x2ab\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"status\",\"v\":\"k3m9x2ab\"}"
+    },
+    {
+      "name": "empty select is valid and kept",
+      "json": "{\"t\":\"select\",\"v\":\"\"}",
+      "valid": true,
+      "canonical": "{\"t\":\"select\",\"v\":\"\"}"
+    },
+    {
+      "name": "multi",
+      "json": "{\"t\":\"multi\",\"v\":[\"a\",\"b\",\"c\"]}",
+      "valid": true,
+      "canonical": "{\"t\":\"multi\",\"v\":[\"a\",\"b\",\"c\"]}"
+    },
+    {
+      "name": "multi order is kept",
+      "json": "{\"t\":\"multi\",\"v\":[\"z\",\"a\"]}",
+      "valid": true,
+      "canonical": "{\"t\":\"multi\",\"v\":[\"z\",\"a\"]}"
+    },
+    {
+      "name": "empty multi is valid and kept",
+      "json": "{\"t\":\"multi\",\"v\":[]}",
+      "valid": true,
+      "canonical": "{\"t\":\"multi\",\"v\":[]}"
+    },
+    {
+      "name": "check",
+      "json": "{\"t\":\"check\",\"v\":true}",
+      "valid": true,
+      "canonical": "{\"t\":\"check\",\"v\":true}"
+    },
+    {
+      "name": "unchecked is valid and kept",
+      "json": "{\"t\":\"check\",\"v\":false}",
+      "valid": true,
+      "canonical": "{\"t\":\"check\",\"v\":false}"
+    },
+    {
+      "name": "ref",
+      "json": "{\"t\":\"ref\",\"v\":[\"n1\",\"n2\"]}",
+      "valid": true,
+      "canonical": "{\"t\":\"ref\",\"v\":[\"n1\",\"n2\"]}"
+    },
+    {
+      "name": "date",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\"}}",
+      "valid": true,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\"}}"
+    },
+    {
+      "name": "date range with time and zone",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T09:00\",\"end\":\"2026-03-01T17:30\",\"tz\":\"Europe/Oslo\"}}",
+      "valid": true,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T09:00\",\"end\":\"2026-03-01T17:30\",\"tz\":\"Europe/Oslo\"}}"
+    },
+    {
+      "name": "date keys are ordered",
+      "json": "{\"t\":\"date\",\"v\":{\"tz\":\"Europe/Oslo\",\"end\":\"2026-03-02T10:00\",\"start\":\"2026-03-01T09:00\"}}",
+      "valid": true,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T09:00\",\"end\":\"2026-03-02T10:00\",\"tz\":\"Europe/Oslo\"}}"
+    },
+    {
+      "name": "unknown keys inside a date are kept",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\",\"future\":{\"a\":[1,2]},\"x\":null}}",
+      "valid": true,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\",\"future\":{\"a\":[1,2]},\"x\":null}}"
+    },
+    {
+      "name": "unknown tag",
+      "json": "{\"t\":\"emoji\",\"v\":\"x\"}",
+      "valid": false,
+      "canonical": "{\"t\":\"emoji\",\"v\":\"x\"}"
+    },
+    {
+      "name": "unknown tag with unknown value shape",
+      "json": "{\"t\":\"formula\",\"v\":{\"expr\":\"a+b\"}}",
+      "valid": false,
+      "canonical": "{\"t\":\"formula\",\"v\":{\"expr\":\"a+b\"}}"
+    },
+    {
+      "name": "text with a number",
+      "json": "{\"t\":\"text\",\"v\":5}",
+      "valid": false,
+      "canonical": "{\"t\":\"text\",\"v\":5}"
+    },
+    {
+      "name": "text with null",
+      "json": "{\"t\":\"text\",\"v\":null}",
+      "valid": false,
+      "canonical": "{\"t\":\"text\",\"v\":null}"
+    },
+    {
+      "name": "url with a list",
+      "json": "{\"t\":\"url\",\"v\":[\"x\"]}",
+      "valid": false,
+      "canonical": "{\"t\":\"url\",\"v\":[\"x\"]}"
+    },
+    {
+      "name": "number as a string",
+      "json": "{\"t\":\"number\",\"v\":\"5\"}",
+      "valid": false,
+      "canonical": "{\"t\":\"number\",\"v\":\"5\"}"
+    },
+    {
+      "name": "number too large for a double",
+      "json": "{\"t\":\"number\",\"v\":1e400}",
+      "valid": false,
+      "canonical": null
+    },
+    {
+      "name": "select with a number",
+      "json": "{\"t\":\"select\",\"v\":3}",
+      "valid": false,
+      "canonical": "{\"t\":\"select\",\"v\":3}"
+    },
+    {
+      "name": "status with a list",
+      "json": "{\"t\":\"status\",\"v\":[\"a\"]}",
+      "valid": false,
+      "canonical": "{\"t\":\"status\",\"v\":[\"a\"]}"
+    },
+    {
+      "name": "multi with a repeated id",
+      "json": "{\"t\":\"multi\",\"v\":[\"a\",\"b\",\"a\"]}",
+      "valid": false,
+      "canonical": "{\"t\":\"multi\",\"v\":[\"a\",\"b\",\"a\"]}"
+    },
+    {
+      "name": "multi with a non-string",
+      "json": "{\"t\":\"multi\",\"v\":[\"a\",2]}",
+      "valid": false,
+      "canonical": "{\"t\":\"multi\",\"v\":[\"a\",2]}"
+    },
+    {
+      "name": "multi that is not a list",
+      "json": "{\"t\":\"multi\",\"v\":\"a\"}",
+      "valid": false,
+      "canonical": "{\"t\":\"multi\",\"v\":\"a\"}"
+    },
+    {
+      "name": "check as a string",
+      "json": "{\"t\":\"check\",\"v\":\"true\"}",
+      "valid": false,
+      "canonical": "{\"t\":\"check\",\"v\":\"true\"}"
+    },
+    {
+      "name": "check as a number",
+      "json": "{\"t\":\"check\",\"v\":1}",
+      "valid": false,
+      "canonical": "{\"t\":\"check\",\"v\":1}"
+    },
+    {
+      "name": "ref with a non-string",
+      "json": "{\"t\":\"ref\",\"v\":[1]}",
+      "valid": false,
+      "canonical": "{\"t\":\"ref\",\"v\":[1]}"
+    },
+    {
+      "name": "date end before start",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-02\",\"end\":\"2026-03-01\"}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-02\",\"end\":\"2026-03-01\"}}"
+    },
+    {
+      "name": "date with seconds",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T10:00:00\"}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T10:00:00\"}}"
+    },
+    {
+      "name": "date with an offset",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T10:00+01:00\"}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01T10:00+01:00\"}}"
+    },
+    {
+      "name": "date with a zone on a whole day",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\",\"tz\":\"Europe/Oslo\"}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\",\"tz\":\"Europe/Oslo\"}}"
+    },
+    {
+      "name": "date without start",
+      "json": "{\"t\":\"date\",\"v\":{\"end\":\"2026-03-01\"}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"end\":\"2026-03-01\"}}"
+    },
+    {
+      "name": "date start of the wrong type",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":20260301}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":20260301}}"
+    },
+    {
+      "name": "date as a string",
+      "json": "{\"t\":\"date\",\"v\":\"2026-03-01\"}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":\"2026-03-01\"}"
+    },
+    {
+      "name": "date with a key of the wrong type",
+      "json": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\",\"tz\":5}}",
+      "valid": false,
+      "canonical": "{\"t\":\"date\",\"v\":{\"start\":\"2026-03-01\",\"tz\":5}}"
+    },
+    {
+      "name": "missing t",
+      "json": "{\"v\":\"x\"}",
+      "valid": false,
+      "canonical": "{\"v\":\"x\"}"
+    },
+    {
+      "name": "t of the wrong type",
+      "json": "{\"t\":5,\"v\":\"x\"}",
+      "valid": false,
+      "canonical": "{\"t\":5,\"v\":\"x\"}"
+    },
+    {
+      "name": "missing v",
+      "json": "{\"t\":\"text\"}",
+      "valid": false,
+      "canonical": "{\"t\":\"text\"}"
+    },
+    {
+      "name": "not an object",
+      "json": "\"text\"",
+      "valid": false,
+      "canonical": "\"text\""
+    },
+    {
+      "name": "null",
+      "json": "null",
+      "valid": false,
+      "canonical": "null"
+    },
+    {
+      "name": "a list",
+      "json": "[1,2]",
+      "valid": false,
+      "canonical": "[1,2]"
+    }
+  ],
+  "dates": [
+    {
+      "name": "day",
+      "json": {
+        "start": "2026-03-01"
+      },
+      "valid": true
+    },
+    {
+      "name": "wall time",
+      "json": {
+        "start": "2026-03-01T09:05"
+      },
+      "valid": true
+    },
+    {
+      "name": "day range",
+      "json": {
+        "start": "2026-03-01",
+        "end": "2026-03-04"
+      },
+      "valid": true
+    },
+    {
+      "name": "same start and end",
+      "json": {
+        "start": "2026-03-01T09:00",
+        "end": "2026-03-01T09:00"
+      },
+      "valid": true
+    },
+    {
+      "name": "wall range with a zone",
+      "json": {
+        "start": "2026-03-01T09:00",
+        "end": "2026-03-01T10:00",
+        "tz": "America/New_York"
+      },
+      "valid": true
+    },
+    {
+      "name": "a zone this machine may not know is kept",
+      "json": {
+        "start": "2026-03-01T09:00",
+        "tz": "Nowhere/Land"
+      },
+      "valid": true
+    },
+    {
+      "name": "leap day",
+      "json": {
+        "start": "2024-02-29"
+      },
+      "valid": true
+    },
+    {
+      "name": "year 0001",
+      "json": {
+        "start": "0001-01-01"
+      },
+      "valid": true
+    },
+    {
+      "name": "year 9999",
+      "json": {
+        "start": "9999-12-31T23:59"
+      },
+      "valid": true
+    },
+    {
+      "name": "midnight",
+      "json": {
+        "start": "2026-03-01T00:00"
+      },
+      "valid": true
+    },
+    {
+      "name": "last minute",
+      "json": {
+        "start": "2026-03-01T23:59"
+      },
+      "valid": true
+    },
+    {
+      "name": "unknown keys",
+      "json": {
+        "start": "2026-03-01",
+        "future": [
+          1,
+          2
+        ]
+      },
+      "valid": true
+    },
+    {
+      "name": "February 30",
+      "json": {
+        "start": "2026-02-30"
+      },
+      "valid": false
+    },
+    {
+      "name": "29 February in a common year",
+      "json": {
+        "start": "2023-02-29"
+      },
+      "valid": false
+    },
+    {
+      "name": "month 13",
+      "json": {
+        "start": "2026-13-01"
+      },
+      "valid": false
+    },
+    {
+      "name": "year 0000",
+      "json": {
+        "start": "0000-01-01"
+      },
+      "valid": false
+    },
+    {
+      "name": "hour 24",
+      "json": {
+        "start": "2026-03-01T24:00"
+      },
+      "valid": false
+    },
+    {
+      "name": "minute 60",
+      "json": {
+        "start": "2026-03-01T10:60"
+      },
+      "valid": false
+    },
+    {
+      "name": "seconds",
+      "json": {
+        "start": "2026-03-01T10:00:00"
+      },
+      "valid": false
+    },
+    {
+      "name": "seconds on the end",
+      "json": {
+        "start": "2026-03-01T10:00",
+        "end": "2026-03-01T11:00:30"
+      },
+      "valid": false
+    },
+    {
+      "name": "Z suffix",
+      "json": {
+        "start": "2026-03-01T10:00Z"
+      },
+      "valid": false
+    },
+    {
+      "name": "offset suffix",
+      "json": {
+        "start": "2026-03-01T10:00+01:00"
+      },
+      "valid": false
+    },
+    {
+      "name": "short month",
+      "json": {
+        "start": "2026-3-01"
+      },
+      "valid": false
+    },
+    {
+      "name": "lowercase t",
+      "json": {
+        "start": "2026-03-01t10:00"
+      },
+      "valid": false
+    },
+    {
+      "name": "space instead of T",
+      "json": {
+        "start": "2026-03-01 10:00"
+      },
+      "valid": false
+    },
+    {
+      "name": "fullwidth digits",
+      "json": {
+        "start": "２０２６-03-01"
+      },
+      "valid": false
+    },
+    {
+      "name": "start day and end wall",
+      "json": {
+        "start": "2026-03-01",
+        "end": "2026-03-01T10:00"
+      },
+      "valid": false
+    },
+    {
+      "name": "start wall and end day",
+      "json": {
+        "start": "2026-03-01T10:00",
+        "end": "2026-03-02"
+      },
+      "valid": false
+    },
+    {
+      "name": "end before start",
+      "json": {
+        "start": "2026-03-02",
+        "end": "2026-03-01"
+      },
+      "valid": false
+    },
+    {
+      "name": "end minutes before start",
+      "json": {
+        "start": "2026-03-01T10:00",
+        "end": "2026-03-01T09:59"
+      },
+      "valid": false
+    },
+    {
+      "name": "zone on a day",
+      "json": {
+        "start": "2026-03-01",
+        "tz": "Europe/Oslo"
+      },
+      "valid": false
+    },
+    {
+      "name": "empty zone",
+      "json": {
+        "start": "2026-03-01T10:00",
+        "tz": ""
+      },
+      "valid": false
+    },
+    {
+      "name": "zone of the wrong type",
+      "json": {
+        "start": "2026-03-01T10:00",
+        "tz": 5
+      },
+      "valid": false
+    },
+    {
+      "name": "end of the wrong type",
+      "json": {
+        "start": "2026-03-01",
+        "end": 5
+      },
+      "valid": false
+    },
+    {
+      "name": "end null",
+      "json": {
+        "start": "2026-03-01",
+        "end": null
+      },
+      "valid": false
+    },
+    {
+      "name": "missing start",
+      "json": {
+        "end": "2026-03-01"
+      },
+      "valid": false
+    },
+    {
+      "name": "start of the wrong type",
+      "json": {
+        "start": 20260301
+      },
+      "valid": false
+    },
+    {
+      "name": "empty object",
+      "json": {},
+      "valid": false
+    },
+    {
+      "name": "a string",
+      "json": "2026-03-01",
+      "valid": false
+    },
+    {
+      "name": "null",
+      "json": null,
+      "valid": false
+    }
+  ],
+  "dateOrder": [
+    {
+      "name": "earlier day first",
+      "a": {
+        "start": "2026-03-01"
+      },
+      "b": {
+        "start": "2026-03-02"
+      },
+      "zone": "UTC",
+      "expected": -1
+    },
+    {
+      "name": "later day second",
+      "a": {
+        "start": "2026-03-02"
+      },
+      "b": {
+        "start": "2026-03-01"
+      },
+      "zone": "UTC",
+      "expected": 1
+    },
+    {
+      "name": "same day",
+      "a": {
+        "start": "2026-03-01"
+      },
+      "b": {
+        "start": "2026-03-01"
+      },
+      "zone": "UTC",
+      "expected": 0
+    },
+    {
+      "name": "a day before a wall time at the same instant",
+      "a": {
+        "start": "2026-03-01"
+      },
+      "b": {
+        "start": "2026-03-01T00:00",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "expected": -1
+    },
+    {
+      "name": "a wall time after a day at the same instant",
+      "a": {
+        "start": "2026-03-01T00:00",
+        "tz": "UTC"
+      },
+      "b": {
+        "start": "2026-03-01"
+      },
+      "zone": "UTC",
+      "expected": 1
+    },
+    {
+      "name": "no end before an end",
+      "a": {
+        "start": "2026-03-01"
+      },
+      "b": {
+        "start": "2026-03-01",
+        "end": "2026-03-02"
+      },
+      "zone": "UTC",
+      "expected": -1
+    },
+    {
+      "name": "an end after no end",
+      "a": {
+        "start": "2026-03-01",
+        "end": "2026-03-02"
+      },
+      "b": {
+        "start": "2026-03-01"
+      },
+      "zone": "UTC",
+      "expected": 1
+    },
+    {
+      "name": "shorter range first",
+      "a": {
+        "start": "2026-03-01",
+        "end": "2026-03-02"
+      },
+      "b": {
+        "start": "2026-03-01",
+        "end": "2026-03-05"
+      },
+      "zone": "UTC",
+      "expected": -1
+    },
+    {
+      "name": "same range",
+      "a": {
+        "start": "2026-03-01",
+        "end": "2026-03-02"
+      },
+      "b": {
+        "start": "2026-03-01",
+        "end": "2026-03-02"
+      },
+      "zone": "UTC",
+      "expected": 0
+    },
+    {
+      "name": "start wins over end",
+      "a": {
+        "start": "2026-03-02"
+      },
+      "b": {
+        "start": "2026-03-01",
+        "end": "2026-03-30"
+      },
+      "zone": "UTC",
+      "expected": 1
+    },
+    {
+      "name": "Oslo spring gap equals the time after it",
+      "a": {
+        "start": "2026-03-29T02:30",
+        "tz": "Europe/Oslo"
+      },
+      "b": {
+        "start": "2026-03-29T03:30",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "expected": 0
+    },
+    {
+      "name": "Oslo spring gap is not before the hour that exists",
+      "a": {
+        "start": "2026-03-29T02:30",
+        "tz": "Europe/Oslo"
+      },
+      "b": {
+        "start": "2026-03-29T03:00",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "expected": 1
+    },
+    {
+      "name": "Oslo autumn overlap takes the earlier instant",
+      "a": {
+        "start": "2026-10-25T02:30",
+        "tz": "Europe/Oslo"
+      },
+      "b": {
+        "start": "2026-10-25T00:30",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "expected": 0
+    },
+    {
+      "name": "Oslo autumn overlap is before the later one",
+      "a": {
+        "start": "2026-10-25T02:30",
+        "tz": "Europe/Oslo"
+      },
+      "b": {
+        "start": "2026-10-25T01:30",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "expected": -1
+    },
+    {
+      "name": "New York spring gap",
+      "a": {
+        "start": "2026-03-08T02:30",
+        "tz": "America/New_York"
+      },
+      "b": {
+        "start": "2026-03-08T07:30",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "expected": 0
+    },
+    {
+      "name": "New York autumn overlap takes the earlier instant",
+      "a": {
+        "start": "2026-11-01T01:30",
+        "tz": "America/New_York"
+      },
+      "b": {
+        "start": "2026-11-01T05:30",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "expected": 0
+    },
+    {
+      "name": "a day in Auckland starts the evening before in UTC",
+      "a": {
+        "start": "2026-06-15"
+      },
+      "b": {
+        "start": "2026-06-14T12:00",
+        "tz": "UTC"
+      },
+      "zone": "Pacific/Auckland",
+      "expected": -1
+    },
+    {
+      "name": "a day in Auckland is after the minute before it starts",
+      "a": {
+        "start": "2026-06-15"
+      },
+      "b": {
+        "start": "2026-06-14T11:59",
+        "tz": "UTC"
+      },
+      "zone": "Pacific/Auckland",
+      "expected": 1
+    },
+    {
+      "name": "a day in New York starts after UTC midnight",
+      "a": {
+        "start": "2026-06-15"
+      },
+      "b": {
+        "start": "2026-06-15T04:00",
+        "tz": "UTC"
+      },
+      "zone": "America/New_York",
+      "expected": -1
+    },
+    {
+      "name": "an unknown viewer zone is UTC",
+      "a": {
+        "start": "2026-06-15"
+      },
+      "b": {
+        "start": "2026-06-15T00:00",
+        "tz": "UTC"
+      },
+      "zone": "Nowhere/Land",
+      "expected": -1
+    },
+    {
+      "name": "an unknown value zone uses the viewer zone",
+      "a": {
+        "start": "2026-06-15T00:00",
+        "tz": "Nowhere/Land"
+      },
+      "b": {
+        "start": "2026-06-14T22:00",
+        "tz": "UTC"
+      },
+      "zone": "Europe/Oslo",
+      "expected": 0
+    },
+    {
+      "name": "year 0001 in a plus 14 zone clamps to the first instant",
+      "a": {
+        "start": "0001-01-01"
+      },
+      "b": {
+        "start": "0001-01-01T00:00",
+        "tz": "UTC"
+      },
+      "zone": "Etc/GMT-14",
+      "expected": -1
+    },
+    {
+      "name": "a range after a single day at the clamped instant",
+      "a": {
+        "start": "0001-01-01",
+        "end": "0001-01-01"
+      },
+      "b": {
+        "start": "0001-01-01"
+      },
+      "zone": "Etc/GMT-14",
+      "expected": 1
+    },
+    {
+      "name": "two times that both clamp to the last instant are equal",
+      "a": {
+        "start": "9999-12-31T23:59",
+        "tz": "Etc/GMT+12"
+      },
+      "b": {
+        "start": "9999-12-31T23:58",
+        "tz": "Etc/GMT+12"
+      },
+      "zone": "UTC",
+      "expected": 0
+    }
+  ],
+  "instants": [
+    {
+      "name": "day in UTC",
+      "value": {
+        "start": "2026-03-01"
+      },
+      "zone": "UTC",
+      "utc": "2026-03-01T00:00:00.000Z"
+    },
+    {
+      "name": "wall time in UTC",
+      "value": {
+        "start": "2026-03-01T09:05"
+      },
+      "zone": "UTC",
+      "utc": "2026-03-01T09:05:00.000Z"
+    },
+    {
+      "name": "day in Oslo in winter",
+      "value": {
+        "start": "2026-01-15"
+      },
+      "zone": "Europe/Oslo",
+      "utc": "2026-01-14T23:00:00.000Z"
+    },
+    {
+      "name": "day in Oslo in summer",
+      "value": {
+        "start": "2026-07-15"
+      },
+      "zone": "Europe/Oslo",
+      "utc": "2026-07-14T22:00:00.000Z"
+    },
+    {
+      "name": "wall time with its own zone",
+      "value": {
+        "start": "2026-07-15T12:00",
+        "tz": "America/New_York"
+      },
+      "zone": "Europe/Oslo",
+      "utc": "2026-07-15T16:00:00.000Z"
+    },
+    {
+      "name": "half hour zone",
+      "value": {
+        "start": "2026-01-01T00:00",
+        "tz": "Asia/Kolkata"
+      },
+      "zone": "UTC",
+      "utc": "2025-12-31T18:30:00.000Z"
+    },
+    {
+      "name": "Oslo spring gap moves forward",
+      "value": {
+        "start": "2026-03-29T02:30",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "utc": "2026-03-29T01:30:00.000Z"
+    },
+    {
+      "name": "Oslo autumn overlap takes the earlier",
+      "value": {
+        "start": "2026-10-25T02:30",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "utc": "2026-10-25T00:30:00.000Z"
+    },
+    {
+      "name": "Oslo just before the gap",
+      "value": {
+        "start": "2026-03-29T01:59",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "utc": "2026-03-29T00:59:00.000Z"
+    },
+    {
+      "name": "Oslo at the end of the gap",
+      "value": {
+        "start": "2026-03-29T03:00",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "utc": "2026-03-29T01:00:00.000Z"
+    },
+    {
+      "name": "Oslo after the overlap",
+      "value": {
+        "start": "2026-10-25T03:00",
+        "tz": "Europe/Oslo"
+      },
+      "zone": "UTC",
+      "utc": "2026-10-25T02:00:00.000Z"
+    },
+    {
+      "name": "New York spring gap moves forward",
+      "value": {
+        "start": "2026-03-08T02:30",
+        "tz": "America/New_York"
+      },
+      "zone": "UTC",
+      "utc": "2026-03-08T07:30:00.000Z"
+    },
+    {
+      "name": "New York autumn overlap takes the earlier",
+      "value": {
+        "start": "2026-11-01T01:30",
+        "tz": "America/New_York"
+      },
+      "zone": "UTC",
+      "utc": "2026-11-01T05:30:00.000Z"
+    },
+    {
+      "name": "New York after the overlap",
+      "value": {
+        "start": "2026-11-01T02:00",
+        "tz": "America/New_York"
+      },
+      "zone": "UTC",
+      "utc": "2026-11-01T07:00:00.000Z"
+    },
+    {
+      "name": "day in Auckland",
+      "value": {
+        "start": "2026-06-15"
+      },
+      "zone": "Pacific/Auckland",
+      "utc": "2026-06-14T12:00:00.000Z"
+    },
+    {
+      "name": "an unknown value zone uses the viewer zone",
+      "value": {
+        "start": "2026-01-15T12:00",
+        "tz": "Nope/Nope"
+      },
+      "zone": "Europe/Oslo",
+      "utc": "2026-01-15T11:00:00.000Z"
+    },
+    {
+      "name": "an unknown viewer zone is UTC",
+      "value": {
+        "start": "2026-01-15"
+      },
+      "zone": "Nope/Nope",
+      "utc": "2026-01-15T00:00:00.000Z"
+    },
+    {
+      "name": "year 0001 in a plus 14 zone clamps up",
+      "value": {
+        "start": "0001-01-01"
+      },
+      "zone": "Etc/GMT-14",
+      "utc": "0001-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "year 0001 in UTC is the first instant",
+      "value": {
+        "start": "0001-01-01T00:00",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "utc": "0001-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "year 0001 later in the day in a plus 14 zone",
+      "value": {
+        "start": "0001-01-02"
+      },
+      "zone": "Etc/GMT-14",
+      "utc": "0001-01-01T10:00:00.000Z"
+    },
+    {
+      "name": "year 0001 in a zone behind UTC",
+      "value": {
+        "start": "0001-01-01T03:00",
+        "tz": "Etc/GMT+5"
+      },
+      "zone": "UTC",
+      "utc": "0001-01-01T08:00:00.000Z"
+    },
+    {
+      "name": "year 0001 day in a zone behind UTC",
+      "value": {
+        "start": "0001-01-01"
+      },
+      "zone": "Etc/GMT+5",
+      "utc": "0001-01-01T05:00:00.000Z"
+    },
+    {
+      "name": "year 9999 in a minus 12 zone clamps down",
+      "value": {
+        "start": "9999-12-31T23:59",
+        "tz": "Etc/GMT+12"
+      },
+      "zone": "UTC",
+      "utc": "9999-12-31T23:59:59.999Z"
+    },
+    {
+      "name": "year 9999 in UTC",
+      "value": {
+        "start": "9999-12-31T23:59",
+        "tz": "UTC"
+      },
+      "zone": "UTC",
+      "utc": "9999-12-31T23:59:00.000Z"
+    }
+  ],
+  "types": [
+    {
+      "type": "title",
+      "valueTag": null,
+      "known": true
+    },
+    {
+      "type": "text",
+      "valueTag": "text",
+      "known": true
+    },
+    {
+      "type": "number",
+      "valueTag": "number",
+      "known": true
+    },
+    {
+      "type": "select",
+      "valueTag": "select",
+      "known": true
+    },
+    {
+      "type": "multi",
+      "valueTag": "multi",
+      "known": true
+    },
+    {
+      "type": "status",
+      "valueTag": "status",
+      "known": true
+    },
+    {
+      "type": "date",
+      "valueTag": "date",
+      "known": true
+    },
+    {
+      "type": "check",
+      "valueTag": "check",
+      "known": true
+    },
+    {
+      "type": "url",
+      "valueTag": "url",
+      "known": true
+    },
+    {
+      "type": "email",
+      "valueTag": "email",
+      "known": true
+    },
+    {
+      "type": "phone",
+      "valueTag": "phone",
+      "known": true
+    },
+    {
+      "type": "created",
+      "valueTag": null,
+      "known": true
+    },
+    {
+      "type": "edited",
+      "valueTag": null,
+      "known": true
+    },
+    {
+      "type": "rollup",
+      "valueTag": null,
+      "known": false
+    },
+    {
+      "type": "Text",
+      "valueTag": null,
+      "known": false
+    },
+    {
+      "type": "",
+      "valueTag": null,
+      "known": false
+    }
+  ],
+  "layouts": [
+    {
+      "name": "table",
+      "known": true
+    },
+    {
+      "name": "board",
+      "known": true
+    },
+    {
+      "name": "list",
+      "known": true
+    },
+    {
+      "name": "gallery",
+      "known": false
+    },
+    {
+      "name": "Table",
+      "known": false
+    },
+    {
+      "name": "",
+      "known": false
+    }
+  ],
+  "statusGroups": [
+    {
+      "name": "todo",
+      "known": true
+    },
+    {
+      "name": "doing",
+      "known": true
+    },
+    {
+      "name": "done",
+      "known": true
+    },
+    {
+      "name": "blocked",
+      "known": false
+    },
+    {
+      "name": "Done",
+      "known": false
+    },
+    {
+      "name": "",
+      "known": false
+    }
+  ],
+  "conversions": [
+    {
+      "name": "text to text is unchanged",
+      "cell": {
+        "t": "text",
+        "v": "a"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "a"
+      }
+    },
+    {
+      "name": "text keeps its extra key to the same type",
+      "cell": {
+        "t": "text",
+        "v": "a",
+        "x": 1
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "a",
+        "x": 1
+      }
+    },
+    {
+      "name": "empty text stays an empty text",
+      "cell": {
+        "t": "text",
+        "v": ""
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": ""
+      }
+    },
+    {
+      "name": "number to number is unchanged",
+      "cell": {
+        "t": "number",
+        "v": 2
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 2
+      }
+    },
+    {
+      "name": "select to select keeps a deleted option",
+      "cell": {
+        "t": "select",
+        "v": "o3"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "select",
+        "v": "o3"
+      }
+    },
+    {
+      "name": "status to status is unchanged",
+      "cell": {
+        "t": "status",
+        "v": "zz"
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "status",
+        "v": "zz"
+      }
+    },
+    {
+      "name": "multi to multi is unchanged",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o3",
+          "o9"
+        ]
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "multi",
+        "v": [
+          "o3",
+          "o9"
+        ]
+      }
+    },
+    {
+      "name": "date to date is unchanged",
+      "cell": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05",
+          "end": "2026-01-07"
+        }
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05",
+          "end": "2026-01-07"
+        }
+      }
+    },
+    {
+      "name": "check to check is unchanged",
+      "cell": {
+        "t": "check",
+        "v": false
+      },
+      "toType": "check",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "check",
+        "v": false
+      }
+    },
+    {
+      "name": "url to text keeps the string",
+      "cell": {
+        "t": "url",
+        "v": "https://x.io"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "https://x.io"
+      }
+    },
+    {
+      "name": "email to phone keeps the string",
+      "cell": {
+        "t": "email",
+        "v": "a@b.co"
+      },
+      "toType": "phone",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "phone",
+        "v": "a@b.co"
+      }
+    },
+    {
+      "name": "text to url keeps the string and drops an extra key",
+      "cell": {
+        "t": "text",
+        "v": "a b",
+        "x": 1
+      },
+      "toType": "url",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "url",
+        "v": "a b"
+      }
+    },
+    {
+      "name": "number to text",
+      "cell": {
+        "t": "number",
+        "v": 1.5
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "1.5"
+      }
+    },
+    {
+      "name": "whole number to text",
+      "cell": {
+        "t": "number",
+        "v": 42
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "42"
+      }
+    },
+    {
+      "name": "large number to text",
+      "cell": {
+        "t": "number",
+        "v": 1e+21
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "1e+21"
+      }
+    },
+    {
+      "name": "small number to email",
+      "cell": {
+        "t": "number",
+        "v": 1e-7
+      },
+      "toType": "email",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "email",
+        "v": "1e-7"
+      }
+    },
+    {
+      "name": "negative number to text",
+      "cell": {
+        "t": "number",
+        "v": -3
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "-3"
+      }
+    },
+    {
+      "name": "select to text gives the option name",
+      "cell": {
+        "t": "select",
+        "v": "o1"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "Red"
+      }
+    },
+    {
+      "name": "status to url gives the option name",
+      "cell": {
+        "t": "status",
+        "v": "o2"
+      },
+      "toType": "url",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "url",
+        "v": "Blue"
+      }
+    },
+    {
+      "name": "select with a deleted option to text is empty",
+      "cell": {
+        "t": "select",
+        "v": "o3"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select with an unnamed option to text is empty",
+      "cell": {
+        "t": "select",
+        "v": "o4"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select with an empty option name to text is empty",
+      "cell": {
+        "t": "select",
+        "v": "o6"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select with an unknown option to text is empty",
+      "cell": {
+        "t": "select",
+        "v": "zz"
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select with no options to text is empty",
+      "cell": {
+        "t": "select",
+        "v": "o1"
+      },
+      "toType": "text",
+      "expected": null
+    },
+    {
+      "name": "multi to text joins the names",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o1",
+          "o2"
+        ]
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "Red, Blue"
+      }
+    },
+    {
+      "name": "multi to text skips deleted, unnamed and unknown options",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o3",
+          "o2",
+          "o4",
+          "zz",
+          "o1"
+        ]
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "Blue, Red"
+      }
+    },
+    {
+      "name": "multi with no usable option to text is empty",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o3",
+          "o4"
+        ]
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "empty multi to text is empty",
+      "cell": {
+        "t": "multi",
+        "v": []
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "date to text gives the start as stored",
+      "cell": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05T10:30",
+          "end": "2026-01-05T11:30",
+          "tz": "Europe/Oslo"
+        }
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "text",
+        "v": "2026-01-05T10:30"
+      }
+    },
+    {
+      "name": "day to phone gives the start as stored",
+      "cell": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05"
+        }
+      },
+      "toType": "phone",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "phone",
+        "v": "2026-01-05"
+      }
+    },
+    {
+      "name": "check to text is empty",
+      "cell": {
+        "t": "check",
+        "v": true
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "ref to text is empty",
+      "cell": {
+        "t": "ref",
+        "v": [
+          "n1"
+        ]
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a cell with an unknown tag to text is empty",
+      "cell": {
+        "t": "future",
+        "v": 1
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a cell that breaks its tag to text is empty",
+      "cell": {
+        "t": "text",
+        "v": 7
+      },
+      "toType": "text",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to number",
+      "cell": {
+        "t": "text",
+        "v": "42"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 42
+      }
+    },
+    {
+      "name": "text with spaces to number",
+      "cell": {
+        "t": "text",
+        "v": " 1.5 "
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 1.5
+      }
+    },
+    {
+      "name": "exponent text to number",
+      "cell": {
+        "t": "text",
+        "v": "1e3"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 1000
+      }
+    },
+    {
+      "name": "capital exponent text to number",
+      "cell": {
+        "t": "text",
+        "v": "2.5E-2"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 0.025
+      }
+    },
+    {
+      "name": "plus sign to number",
+      "cell": {
+        "t": "text",
+        "v": "+7"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 7
+      }
+    },
+    {
+      "name": "leading point to number",
+      "cell": {
+        "t": "text",
+        "v": "-.5"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": -0.5
+      }
+    },
+    {
+      "name": "trailing point to number",
+      "cell": {
+        "t": "text",
+        "v": "5."
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 5
+      }
+    },
+    {
+      "name": "negative zero text to number is zero",
+      "cell": {
+        "t": "text",
+        "v": "-0"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 0
+      }
+    },
+    {
+      "name": "comma as decimal is not a number",
+      "cell": {
+        "t": "text",
+        "v": "1,5"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "empty text to number is empty",
+      "cell": {
+        "t": "text",
+        "v": ""
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "blank text to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "  \t "
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "words to number are empty",
+      "cell": {
+        "t": "text",
+        "v": "abc"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "hex to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "0x10"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "space between digits to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "1 000"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "infinity text to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "Infinity"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a number past a double to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "1e999"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a lone sign to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "-"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a lone point to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "."
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "an exponent without digits to number is empty",
+      "cell": {
+        "t": "text",
+        "v": "1e"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "non-ascii digits to number are empty",
+      "cell": {
+        "t": "text",
+        "v": "١٢"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "url text to number",
+      "cell": {
+        "t": "url",
+        "v": "12"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 12
+      }
+    },
+    {
+      "name": "select to number is empty",
+      "cell": {
+        "t": "select",
+        "v": "o1"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "date to number is empty",
+      "cell": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05"
+        }
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "check to number is empty",
+      "cell": {
+        "t": "check",
+        "v": true
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to select takes the first option with that name",
+      "cell": {
+        "t": "text",
+        "v": "Red"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "select",
+        "v": "o1"
+      }
+    },
+    {
+      "name": "text with spaces to select",
+      "cell": {
+        "t": "text",
+        "v": " Blue "
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "select",
+        "v": "o2"
+      }
+    },
+    {
+      "name": "text to status",
+      "cell": {
+        "t": "text",
+        "v": "Blue"
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "status",
+        "v": "o2"
+      }
+    },
+    {
+      "name": "text naming a deleted option to select is empty",
+      "cell": {
+        "t": "text",
+        "v": "Gone"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text with other case to select is empty",
+      "cell": {
+        "t": "text",
+        "v": "red"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "empty text to select is empty",
+      "cell": {
+        "t": "text",
+        "v": ""
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text naming no option to select is empty",
+      "cell": {
+        "t": "text",
+        "v": "Green"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to select with no options is empty",
+      "cell": {
+        "t": "text",
+        "v": "Red"
+      },
+      "toType": "select",
+      "expected": null
+    },
+    {
+      "name": "select to status keeps a live option",
+      "cell": {
+        "t": "select",
+        "v": "o1"
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "status",
+        "v": "o1"
+      }
+    },
+    {
+      "name": "status to select keeps a live option",
+      "cell": {
+        "t": "status",
+        "v": "o2"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "select",
+        "v": "o2"
+      }
+    },
+    {
+      "name": "select to status drops a deleted option",
+      "cell": {
+        "t": "select",
+        "v": "o3"
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select to status drops an unknown option",
+      "cell": {
+        "t": "select",
+        "v": "zz"
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "multi to select takes the first live option",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o3",
+          "zz",
+          "o2",
+          "o1"
+        ]
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "select",
+        "v": "o2"
+      }
+    },
+    {
+      "name": "multi with no live option to select is empty",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o3",
+          "zz"
+        ]
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "multi to status takes the first live option",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o1",
+          "o2"
+        ]
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "status",
+        "v": "o1"
+      }
+    },
+    {
+      "name": "number to select is empty",
+      "cell": {
+        "t": "number",
+        "v": 1
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "check to status is empty",
+      "cell": {
+        "t": "check",
+        "v": true
+      },
+      "toType": "status",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select to multi",
+      "cell": {
+        "t": "select",
+        "v": "o1"
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "multi",
+        "v": [
+          "o1"
+        ]
+      }
+    },
+    {
+      "name": "status to multi",
+      "cell": {
+        "t": "status",
+        "v": "o2"
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "multi",
+        "v": [
+          "o2"
+        ]
+      }
+    },
+    {
+      "name": "select with a deleted option to multi is empty",
+      "cell": {
+        "t": "select",
+        "v": "o3"
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to multi by option name",
+      "cell": {
+        "t": "text",
+        "v": "Blue"
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "multi",
+        "v": [
+          "o2"
+        ]
+      }
+    },
+    {
+      "name": "text naming a deleted option to multi is empty",
+      "cell": {
+        "t": "text",
+        "v": "Gone"
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text naming no option to multi is empty",
+      "cell": {
+        "t": "text",
+        "v": "Green"
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "date to multi is empty",
+      "cell": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05"
+        }
+      },
+      "toType": "multi",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "day text to date",
+      "cell": {
+        "t": "text",
+        "v": "2026-03-05"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "date",
+        "v": {
+          "start": "2026-03-05"
+        }
+      }
+    },
+    {
+      "name": "minute text with spaces to date",
+      "cell": {
+        "t": "text",
+        "v": " 2026-03-05T09:30 "
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": {
+        "t": "date",
+        "v": {
+          "start": "2026-03-05T09:30"
+        }
+      }
+    },
+    {
+      "name": "a day that does not exist to date is empty",
+      "cell": {
+        "t": "text",
+        "v": "2026-02-30"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text with seconds to date is empty",
+      "cell": {
+        "t": "text",
+        "v": "2026-03-05T09:30:00"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text with an offset to date is empty",
+      "cell": {
+        "t": "text",
+        "v": "2026-03-05T09:30Z"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "words to date are empty",
+      "cell": {
+        "t": "text",
+        "v": "tomorrow"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "empty text to date is empty",
+      "cell": {
+        "t": "text",
+        "v": ""
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "number to date is empty",
+      "cell": {
+        "t": "number",
+        "v": 20260305
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "select to date is empty",
+      "cell": {
+        "t": "select",
+        "v": "o1"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to check is empty",
+      "cell": {
+        "t": "text",
+        "v": "true"
+      },
+      "toType": "check",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "number to check is empty",
+      "cell": {
+        "t": "number",
+        "v": 1
+      },
+      "toType": "check",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "multi to check is empty",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "o1"
+        ]
+      },
+      "toType": "check",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to title is empty",
+      "cell": {
+        "t": "text",
+        "v": "a"
+      },
+      "toType": "title",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to created is empty",
+      "cell": {
+        "t": "text",
+        "v": "a"
+      },
+      "toType": "created",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "date to edited is empty",
+      "cell": {
+        "t": "date",
+        "v": {
+          "start": "2026-01-05"
+        }
+      },
+      "toType": "edited",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "text to an unknown type is empty",
+      "cell": {
+        "t": "text",
+        "v": "a"
+      },
+      "toType": "rollup",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a byte order mark before a number is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": "﻿42"
+      },
+      "toType": "number",
+      "expected": null
+    },
+    {
+      "name": "a byte order mark before an option name is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": "﻿Red"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a byte order mark before a day is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": "﻿2026-03-01"
+      },
+      "toType": "date",
+      "expected": null
+    },
+    {
+      "name": "a next line character before a number is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": "42"
+      },
+      "toType": "number",
+      "expected": null
+    },
+    {
+      "name": "a next line character before an option name is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": "Red"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a next line character before a day is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": "2026-03-01"
+      },
+      "toType": "date",
+      "expected": null
+    },
+    {
+      "name": "a no-break space before a number is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": " 42"
+      },
+      "toType": "number",
+      "expected": null
+    },
+    {
+      "name": "a no-break space before an option name is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": " Red"
+      },
+      "toType": "select",
+      "options": [
+        {
+          "id": "o1",
+          "name": "Red"
+        },
+        {
+          "id": "o2",
+          "name": "Blue"
+        },
+        {
+          "id": "o3",
+          "name": "Gone",
+          "deleted": true
+        },
+        {
+          "id": "o4"
+        },
+        {
+          "id": "o5",
+          "name": "Red"
+        },
+        {
+          "id": "o6",
+          "name": ""
+        },
+        {
+          "name": "No id"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "a no-break space before a day is not trimmed",
+      "cell": {
+        "t": "text",
+        "v": " 2026-03-01"
+      },
+      "toType": "date",
+      "expected": null
+    },
+    {
+      "name": "tabs and line breaks around a number are trimmed",
+      "cell": {
+        "t": "text",
+        "v": "\t42\r\n"
+      },
+      "toType": "number",
+      "expected": {
+        "t": "number",
+        "v": 42
+      }
+    },
+    {
+      "name": "select named by a number to number reads the name",
+      "cell": {
+        "t": "select",
+        "v": "n1"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 1250.5
+      }
+    },
+    {
+      "name": "status named by a number to number reads the name",
+      "cell": {
+        "t": "status",
+        "v": "n1"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": {
+        "t": "number",
+        "v": 1250.5
+      }
+    },
+    {
+      "name": "select named by a day to date reads the name",
+      "cell": {
+        "t": "select",
+        "v": "n2"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": {
+        "t": "date",
+        "v": {
+          "start": "2026-12-05"
+        }
+      }
+    },
+    {
+      "name": "select named by a wall time to date reads the name",
+      "cell": {
+        "t": "select",
+        "v": "n3"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": {
+        "t": "date",
+        "v": {
+          "start": "2026-12-05T09:30"
+        }
+      }
+    },
+    {
+      "name": "deleted option to number is empty",
+      "cell": {
+        "t": "select",
+        "v": "n4"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "option named by a word to number is empty",
+      "cell": {
+        "t": "select",
+        "v": "n5"
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "option named by a word to date is empty",
+      "cell": {
+        "t": "select",
+        "v": "n5"
+      },
+      "toType": "date",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "multi to number stays empty",
+      "cell": {
+        "t": "multi",
+        "v": [
+          "n1"
+        ]
+      },
+      "toType": "number",
+      "options": [
+        {
+          "id": "n1",
+          "name": " 1250.5 "
+        },
+        {
+          "id": "n2",
+          "name": "2026-12-05"
+        },
+        {
+          "id": "n3",
+          "name": "2026-12-05T09:30"
+        },
+        {
+          "id": "n4",
+          "name": "12",
+          "deleted": true
+        },
+        {
+          "id": "n5",
+          "name": "soon"
+        }
+      ],
+      "expected": null
+    }
+  ],
+  "text": [
+    {
+      "name": "title",
+      "property": {
+        "id": "p",
+        "type": "title"
+      },
+      "row": {
+        "title": "Hello, \"world\"",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": "Hello, \"world\""
+    },
+    {
+      "name": "empty title",
+      "property": {
+        "id": "p",
+        "type": "title"
+      },
+      "row": {
+        "title": "",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": ""
+    },
+    {
+      "name": "text",
+      "property": {
+        "id": "p",
+        "type": "text"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "text",
+            "v": "line 1\nline 2"
+          }
+        }
+      },
+      "expected": "line 1\nline 2"
+    },
+    {
+      "name": "url",
+      "property": {
+        "id": "p",
+        "type": "url"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "url",
+            "v": "https://example.com/a?b=1"
+          }
+        }
+      },
+      "expected": "https://example.com/a?b=1"
+    },
+    {
+      "name": "email",
+      "property": {
+        "id": "p",
+        "type": "email"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "email",
+            "v": "a@example.com"
+          }
+        }
+      },
+      "expected": "a@example.com"
+    },
+    {
+      "name": "phone",
+      "property": {
+        "id": "p",
+        "type": "phone"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "phone",
+            "v": "+47 900 00 000"
+          }
+        }
+      },
+      "expected": "+47 900 00 000"
+    },
+    {
+      "name": "empty text",
+      "property": {
+        "id": "p",
+        "type": "text"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": ""
+    },
+    {
+      "name": "number ignores format",
+      "property": {
+        "id": "p",
+        "type": "number",
+        "config": {
+          "format": "percent",
+          "decimals": 2
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "number",
+            "v": 1234.5
+          }
+        }
+      },
+      "expected": "1234.5"
+    },
+    {
+      "name": "negative number",
+      "property": {
+        "id": "p",
+        "type": "number"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "number",
+            "v": -0.25
+          }
+        }
+      },
+      "expected": "-0.25"
+    },
+    {
+      "name": "large number",
+      "property": {
+        "id": "p",
+        "type": "number"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "number",
+            "v": 12345678901234567000
+          }
+        }
+      },
+      "expected": "12345678901234567000"
+    },
+    {
+      "name": "small number",
+      "property": {
+        "id": "p",
+        "type": "number"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "number",
+            "v": 0.000001
+          }
+        }
+      },
+      "expected": "0.000001"
+    },
+    {
+      "name": "empty number",
+      "property": {
+        "id": "p",
+        "type": "number"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": ""
+    },
+    {
+      "name": "select",
+      "property": {
+        "id": "p",
+        "type": "select",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "select",
+            "v": "o1"
+          }
+        }
+      },
+      "expected": "Red"
+    },
+    {
+      "name": "select deleted option",
+      "property": {
+        "id": "p",
+        "type": "select",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "select",
+            "v": "o3"
+          }
+        }
+      },
+      "expected": ""
+    },
+    {
+      "name": "select unknown option",
+      "property": {
+        "id": "p",
+        "type": "select",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "select",
+            "v": "zz"
+          }
+        }
+      },
+      "expected": ""
+    },
+    {
+      "name": "status",
+      "property": {
+        "id": "p",
+        "type": "status",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "status",
+            "v": "o1"
+          }
+        }
+      },
+      "expected": "Red"
+    },
+    {
+      "name": "multi keeps stored order",
+      "property": {
+        "id": "p",
+        "type": "multi",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "multi",
+            "v": [
+              "o2",
+              "o1"
+            ]
+          }
+        }
+      },
+      "expected": "Blue, dark, Red"
+    },
+    {
+      "name": "multi skips deleted, unknown and unnamed",
+      "property": {
+        "id": "p",
+        "type": "multi",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "multi",
+            "v": [
+              "o3",
+              "o1",
+              "zz",
+              "o4"
+            ]
+          }
+        }
+      },
+      "expected": "Red"
+    },
+    {
+      "name": "day",
+      "property": {
+        "id": "p",
+        "type": "date",
+        "config": {
+          "format": "medium"
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "date",
+            "v": {
+              "start": "2026-03-01"
+            }
+          }
+        }
+      },
+      "expected": "2026-03-01"
+    },
+    {
+      "name": "wall time",
+      "property": {
+        "id": "p",
+        "type": "date"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "date",
+            "v": {
+              "start": "2026-03-01T09:05"
+            }
+          }
+        }
+      },
+      "expected": "2026-03-01T09:05"
+    },
+    {
+      "name": "range",
+      "property": {
+        "id": "p",
+        "type": "date"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "date",
+            "v": {
+              "start": "2026-03-01",
+              "end": "2026-03-04"
+            }
+          }
+        }
+      },
+      "expected": "2026-03-01/2026-03-04"
+    },
+    {
+      "name": "zone is left out",
+      "property": {
+        "id": "p",
+        "type": "date"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "date",
+            "v": {
+              "start": "2026-03-01T09:05",
+              "tz": "Europe/Oslo"
+            }
+          }
+        }
+      },
+      "expected": "2026-03-01T09:05"
+    },
+    {
+      "name": "checked",
+      "property": {
+        "id": "p",
+        "type": "check"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "check",
+            "v": true
+          }
+        }
+      },
+      "expected": "true"
+    },
+    {
+      "name": "unchecked",
+      "property": {
+        "id": "p",
+        "type": "check"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "check",
+            "v": false
+          }
+        }
+      },
+      "expected": "false"
+    },
+    {
+      "name": "empty checkbox",
+      "property": {
+        "id": "p",
+        "type": "check"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": "false"
+    },
+    {
+      "name": "created",
+      "property": {
+        "id": "p",
+        "type": "created"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": "2026-03-01T09:05:07Z"
+    },
+    {
+      "name": "edited is the later stamp",
+      "property": {
+        "id": "p",
+        "type": "edited"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": "2026-03-02T11:30:15Z"
+    },
+    {
+      "name": "created without a stamp",
+      "property": {
+        "id": "p",
+        "type": "created"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": null,
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {}
+      },
+      "expected": ""
+    },
+    {
+      "name": "text read as number",
+      "property": {
+        "id": "p",
+        "type": "number"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "text",
+            "v": " 42 "
+          }
+        }
+      },
+      "expected": "42"
+    },
+    {
+      "name": "number read as text",
+      "property": {
+        "id": "p",
+        "type": "text"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "number",
+            "v": 3
+          }
+        }
+      },
+      "expected": "3"
+    },
+    {
+      "name": "text read as select by name",
+      "property": {
+        "id": "p",
+        "type": "select",
+        "config": {
+          "options": [
+            {
+              "id": "o1",
+              "name": "Red"
+            },
+            {
+              "id": "o2",
+              "name": "Blue, dark"
+            },
+            {
+              "id": "o3",
+              "name": "Gone",
+              "deleted": true
+            },
+            {
+              "id": "o4",
+              "name": ""
+            }
+          ]
+        }
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "text",
+            "v": "Red"
+          }
+        }
+      },
+      "expected": "Red"
+    },
+    {
+      "name": "text that is not a date",
+      "property": {
+        "id": "p",
+        "type": "date"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "text",
+            "v": "soon"
+          }
+        }
+      },
+      "expected": ""
+    },
+    {
+      "name": "ref cell",
+      "property": {
+        "id": "p",
+        "type": "text"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "ref",
+            "v": [
+              "n1"
+            ]
+          }
+        }
+      },
+      "expected": ""
+    },
+    {
+      "name": "unknown type",
+      "property": {
+        "id": "p",
+        "type": "formula"
+      },
+      "row": {
+        "title": "Row",
+        "createdAt": "2026-03-01T09:05:07.250+00:00",
+        "modifiedAt": "2026-03-02T10:00:00+00:00",
+        "updatedAt": "2026-03-02T11:30:15+00:00",
+        "values": {
+          "p": {
+            "t": "text",
+            "v": "x"
+          }
+        }
+      },
+      "expected": ""
+    }
+  ]
+}

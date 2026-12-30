@@ -1,0 +1,51 @@
+import { createPortal } from "react-dom"
+
+import { NESTED_MODAL_CLASS } from "@/components/ui/nested-modal"
+import { Skeleton } from "@/components/ui/skeleton"
+import { lazyView } from "@/lib/lazy-view"
+import { cn } from "@/lib/utils"
+import { DIALOG_XL_STYLE } from "@/components/ui/dialog-size"
+
+import { useReviewSettings } from "./store"
+
+const ReviewSettings = lazyView(() => import("./ReviewSettings").then((m) => m.ReviewSettings), ReviewSettingsShell)
+
+export function ReviewSettingsOverlay() {
+  const target = useReviewSettings((state) => state.target)
+  const close = useReviewSettings((state) => state.close)
+
+  if (!target) return null
+  // Keyed on the deck. Reopening from another deck rebuilds the drafts.
+  return <ReviewSettings key={target.deckId ?? "no-deck"} target={target} onClose={close} />
+}
+
+// Uses its own portal. No Radix dialog mounts until the content arrives.
+function ReviewSettingsShell() {
+  return createPortal(
+    <div className={cn("fixed inset-0 bg-scrim", NESTED_MODAL_CLASS)}>
+      <div
+        style={DIALOG_XL_STYLE}
+        className="fixed left-1/2 top-1/2 flex max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog border border-line-soft bg-canvas shadow-pop"
+      >
+        <div className="flex items-start gap-3.5 border-b border-line-soft px-5 py-3.5">
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-3 w-48" />
+          </div>
+          <Skeleton className="size-7 shrink-0 rounded-md" />
+        </div>
+        <div className="flex min-h-0 flex-1 gap-4 p-5">
+          <Skeleton className="h-full w-[210px] shrink-0" />
+          <Skeleton className="h-full flex-1" />
+        </div>
+        <div className="flex shrink-0 items-center gap-2 border-t border-line-soft px-5 py-3">
+          <Skeleton className="h-3 w-32" />
+          <div className="flex-1" />
+          <Skeleton className="h-[34px] w-20" />
+          <Skeleton className="h-[34px] w-[72px]" />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

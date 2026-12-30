@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from "react"
+
+import { AppIcon } from "@/components/icon/AppIcon"
+import { useInlineEditor } from "@/components/ui/useInlineEditor"
+import { tPlural } from "@/i18n/plural"
+import { useT } from "@/i18n/useT"
+import { cn } from "@/lib/utils"
+import { useRenameLibraryFolder } from "@/library/api"
+import type { TreeDragHandle } from "@/library/tree/geometry"
+import type { TreeDrag } from "@/library/useLibraryDrag"
+
+import type { FolderRowModel } from "../tree"
+import { Counts } from "../../bits"
+import { folderMenuItems } from "./folder-row-menu-items"
+import { FolderRowContextMenu } from "./FolderRowContextMenu"
+import { FolderRowMenu } from "./FolderRowMenu"
+import { DEPTH_INDENT, RETENTION_CELL } from "./rowLayout"
+
+export function FolderRow({
+  row,
+  onToggle,
+  onImport,
+  onExport,
+  onDelete,
+  drag,
+}: {
+  row: FolderRowModel
+  onToggle: (id: string) => void
+  onImport: (row: FolderRowModel) => void
+  onExport: (row: FolderRowModel) => void
+  onDelete: (row: FolderRowModel) => void
+  drag: TreeDrag
+}) {
+  const t = useT()
+  const renameFolder = useRenameLibraryFolder()
+  const rename = useInlineEditor()
+  const { folder, counts } = row
+
+  const handle: TreeDragHandle = { key: `folder:${folder.id}`, kind: "folder", id: folder.id, label: folder.name }
+
+  const commitRename = async (name: string) => {
+    rename.close()
+    const trimmed = name.trim()
+    if (!trimmed || trimmed === folder.name) return
+    await renameFolder.mutateAsync({ folder, name: trimmed })
+  }
+
+  const entries = folderMenuItems({
+    row,
+    t,
+    on: {
+      toggle: () => onToggle(folder.id),
+      rename: rename.openFromMenu,
+      import: () => onImport(row),
+      export: () => onExport(row),
+      remove: () => onDelete(row),
+    },
+  })
+
+  return (
+    <FolderRowContextMenu entries={entries} disabled={rename.editing} opensEditor={rename.opensEditor}>
+      <div
+        role="row"
+        tabIndex={0}
+        data-tree-key={handle.key}
+        data-row-kind="folder"
+        data-row-id={folder.id}
+        data-row-depth={row.depth}
+        data-row-folder={folder.id}
+        onPointerDown={(event) => !rename.editing && drag.press(event, handle)}
+        onClick={() => !drag.suppressClick(handle.key) && !rename.editing && onToggle(folder.id)}
+        onDoubleClick={rename.open}
+        onKeyDown={(event) => {
+          if (rename.editing || event.target !== event.currentTarget) return
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault()
+            onToggle(folder.id)
+          }
+        }}
+        style={{
+          opacity: drag.sourceKey === handle.key ? 0.35 : undefined,
+          paddingLeft: 6 + row.depth * DEPTH_INDENT,
+        }}
+        className={cn(
+          "group flex h-9 cursor-pointer items-center gap-2 rounded-md pr-2 outline-none transition-colors",
+          "hover:bg-frame-hover focus-visible:bg-frame-hover",
+        )}
+      >
+        <AppIcon
+          name="chevron-right"
+          size={14}
+          strokeWidth={2}
+          className={cn("shrink-0 text-ink-icon transition-transform", row.expanded && "rotate-90")}
+        />
+        <AppIcon name="folder" size={16} className="shrink-0 text-ink-icon" />
+
+        {rename.editing ? (
+          <FolderNameInput initial={folder.name} onCommit={commitRename} onCancel={rename.close} />
+        ) : (
+          <span className="flex-1 truncate text-left text-[13px] font-medium text-ink" title={folder.name}>
+            {folder.name}
+          </span>
+        )}
+        <span className="shrink-0 text-[12px] text-ink-3">
+          {tPlural(t, "Flashcards", { one: "DeckCountOne", many: "DeckCountMany" }, counts.deckCount)}
+        </span>
+
+        {/* Shown only while collapsed. The children already show these numbers. */}
+        {row.expanded ? <span className="w-[100px] shrink-0" /> : <Counts counts={counts} className="shrink-0" />}
+        <span className={RETENTION_CELL} />
+
+        {/* The row toggles and drags. The menu must keep its own clicks. */}
+        <div
+          className="flex shrink-0 items-center justify-end"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <FolderRowMenu entries={entries} opensEditor={rename.opensEditor} />
+        </div>
+      </div>
+    </FolderRowContextMenu>
+  )
+}
+
+// Keeps the draft local. Escape then reverts it.
+function FolderNameInput({
+  initial,
+  onCommit,
+  onCancel,
+}: {
+  initial: string
+  onCommit: (value: string) => void
+  onCancel: () => void
+}) {
+  const [value, setValue] = useState(initial)
+  const cancelled = useRef(false)
+  const ref = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    ref.current?.select()
+  }, [])
+
+  return (
+    <input
+      ref={ref}
+      value={value}
+      autoFocus
+      onChange={(event) => setValue(event.target.value)}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onBlur={() => !cancelled.current && onCommit(value)}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === "Enter") onCommit(value)
+        if (event.key === "Escape") {
+          cancelled.current = true
+          onCancel()
+        }
+      }}
+      className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-ink outline-none"
+    />
+  )
+}

@@ -1,0 +1,151 @@
+import { useMemo } from "react"
+
+import { useT } from "@/i18n/useT"
+import { dialog } from "@/stores/dialog"
+import { toast } from "@/stores/toast"
+
+import {
+  type DatabaseRow,
+  useCreateDatabaseRow,
+  useDuplicateDatabaseRow,
+  useEditDatabaseView,
+  useMoveDatabaseRow,
+  useSetDatabaseCells,
+} from "../api"
+import { MAX_TRASH_ROWS, normalizeCell } from "../batch"
+import { beginEntry, type CellChange } from "../history"
+import { intoEntry } from "../history-schema"
+import type { DatabaseSchema, View } from "../model/schema"
+import { createdPart, showWhileBusy, useRowVerbs } from "../use-row-verbs"
+import { groupPropertyOf } from "../view/engine"
+import { newRowCells, newRowClear } from "../view/newRow"
+import { groupCellChange, type RowMove } from "./row-drag"
+
+export interface RowActions {
+  /**
+   * Adds a row with the cells the view and group give it. It goes after `afterRowId`, before `beforeRowId` or at the end.
+   * Returns null when the host refused.
+   */
+  create: (groupKey: string, afterRowId?: string, beforeRowId?: string) => Promise<{ rowId: string; entryId: number } | null>
+  duplicate: (rowId: string) => void
+  /** Copies each row below itself as one history entry. */
+  duplicateMany: (rowIds: readonly string[]) => Promise<void>
+  trash: (rowIds: readonly string[]) => Promise<void>
+  /** Returns the history entry id, or null when nothing was written. */
+  move: (move: RowMove) => Promise<number | null>
+}
+
+export function useRowActions(
+  databaseId: string,
+  schema: DatabaseSchema | undefined,
+  view: View | undefined,
+  /** The view is sorted. A dropped row would not stay where it was placed. */
+  sorted: boolean,
+): RowActions | null {
+  const t = useT()
+  const createRow = useCreateDatabaseRow().mutateAsync
+  const duplicateRow = useDuplicateDatabaseRow().mutateAsync
+  const verbs = useRowVerbs()
+  const setCells = useSetDatabaseCells().mutateAsync
+  const moveRow = useMoveDatabaseRow().mutateAsync
+  const editView = useEditDatabaseView(databaseId).mutateAsync
+
+  return useMemo<RowActions | null>(() => {
+    if (!schema || !view) return null
+    return {
+      create: async (groupKey, afterRowId, beforeRowId) => {
+        const cells = newRowCells(view, schema, groupKey)
+        const clear = newRowClear(view, schema, groupKey, cells)
+        const recorder = beginEntry(databaseId, "Rows")
+        try {
+          const row = await createRow({
+            databaseId,
+            ...(afterRowId === undefined ? {} : { afterRowId }),
+            ...(beforeRowId === undefined || afterRowId !== undefined ? {} : { beforeRowId }),
+            viewId: view.id,
+            ...(Object.keys(cells).length === 0 ? {} : { cells }),
+            ...(clear.length === 0 ? {} : { clear }),
+          })
+          recorder.add(createdPart([row]))
+          recorder.finish()
+          return { rowId: row.noteId, entryId: recorder.entryId }
+        } catch {
+          recorder.cancel()
+          return null
+        }
+      },
+      duplicate: (noteId) => {
+        void verbs.duplicate(databaseId, noteId)
+      },
+      duplicateMany: async (noteIds) => {
+        // Undo trashes the copies in one call. Do not make more than that call accepts.
+        if (noteIds.length > MAX_TRASH_ROWS) {
+          toast.warning(t("NotesEditor", "DatabaseRangeTooLarge"))
+          return
+        }
+        const made: DatabaseRow[] = []
+        const recorder = beginEntry(databaseId, "Rows")
+        const endBusy = noteIds.length > 1 ? showWhileBusy(t("NotesEditor", "DatabaseRowsDuplicating", { count: noteIds.length })) : undefined
+        try {
+          for (const noteId of noteIds) made.push(await duplicateRow({ databaseId, noteId }))
+        } catch {
+          // The app reports failed writes itself.
+        }
+        endBusy?.()
+        if (made.length > 0) recorder.add(createdPart(made))
+        recorder.finish()
+      },
+      trash: async (noteIds) => {
+        await verbs.trash(databaseId, noteIds)
+      },
+      move: async ({ rowId, sourceGroupKey, place }) => {
+        // A drop into another group also sets that group's value, if the group type supports it.
+        const change = place.groupKey === sourceGroupKey ? null : groupCellChange(groupPropertyOf(view, schema), place.groupKey)
+        if (place.groupKey !== sourceGroupKey && change === null) return null
+        // With the sort kept, a drop into another group still changes the value. A drop within the group does nothing.
+        let unsort = false
+        if (sorted) {
+          const answer = await dialog.choose({
+            title: t("NotesEditor", "DatabaseSortRemoveTitle"),
+            message: t("NotesEditor", change ? "DatabaseSortRemoveGroupBody" : "DatabaseSortRemoveBody"),
+            confirmLabel: t("NotesEditor", "DatabaseSortRemoveConfirm"),
+            cancelLabel: change ? t("NotesEditor", "DatabaseSortKeep") : t("Common", "Cancel"),
+          })
+          // Closing the prompt without choosing changes nothing.
+          if (answer === null || (!answer && !change)) return null
+          unsort = answer
+        }
+        // The neighbours come from the sorted order and the view's manual order can differ. Anchor the row to only one.
+        const where = sorted
+          ? place.afterRowId === undefined
+            ? { beforeRowId: place.beforeRowId }
+            : { afterRowId: place.afterRowId }
+          : { afterRowId: place.afterRowId, beforeRowId: place.beforeRowId }
+        // Clearing sorts, setting the value and moving share one entry. One undo restores all of them.
+        const recorder = beginEntry(databaseId, "Move")
+        try {
+          if (unsort) await editView(intoEntry({ databaseId, viewId: view.id, clear: ["sorts"] }, recorder))
+          if (change) {
+            const answer = await setCells({ databaseId, noteId: rowId, ...change })
+            const changes: CellChange[] = answer.previous.map((entry) => ({
+              noteId: rowId,
+              propertyId: entry.propertyId,
+              before: normalizeCell(entry.value),
+              after: normalizeCell(answer.row.values[entry.propertyId] ?? null),
+            }))
+            if (changes.length > 0) recorder.add({ kind: "cells", cells: changes, titles: [] })
+          }
+          if (!sorted || unsort) {
+            const moved = await moveRow({ databaseId, noteId: rowId, viewId: view.id, ...where })
+            // Use the previous key from the host because the cached one may be stale.
+            recorder.add({ kind: "row-moved", noteId: rowId, viewId: view.id, before: moved.previousKey, after: moved.row.orders[view.id] ?? null })
+          }
+        } catch {
+          // Writes made before the failure stay recorded.
+        }
+        recorder.finish()
+        return recorder.entryId
+      },
+    }
+  }, [t, verbs, schema, view, sorted, databaseId, createRow, duplicateRow, setCells, moveRow, editView])
+}

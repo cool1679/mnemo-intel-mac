@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mnemo.Core\Mnemo.Core.csproj" />
+    <ProjectReference Include="..\Mnemo.Sync\Mnemo.Sync.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" Version="0.37.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.15" />
+    <PackageReference Include="Velopack" Version="0.0.1298" />
+    <PackageReference Include="WeCantSpell.Hunspell" Version="7.0.1" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mnemo.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="Mnemo.Host.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Languages\*.json" />
+    <!-- The web app's design tokens, so the PDF export reads the note swatches from the same file
+         the editor paints them with. -->
+    <EmbeddedResource Include="..\mnemo-web\src\styles\tokens.css" LogicalName="Mnemo.Infrastructure.Notes.Pdf.tokens.css" Link="Services\Notes\Pdf\tokens.css" />
+    <!-- Module translation resources. The resource name is what the module registers a source
+         for, so a file moved between folders renames its resource and has to be registered
+         under the new name. -->
+    <EmbeddedResource Include="Modules\Flashcards\Translations\*.json" />
+    <EmbeddedResource Include="Modules\Mindmap\Translations\*.json" />
+    <EmbeddedResource Include="Modules\Notes\Translations\*.json" />
+    <EmbeddedResource Include="Modules\Overview\Widgets\**\Translations\*.json" />
+    <Content Include="Dictionaries\Spellcheck\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- Proofing dictionaries and the manifest recording where each file came from. Content with
+         CopyToOutputDirectory reaches the publish output on its own. The publish step that strips the
+         older Spellcheck assets matches the substring "Dictionaries/Spellcheck", so anything moved
+         under that folder name would silently vanish from every packaged build. -->
+    <Content Include="Dictionaries\Proofing\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

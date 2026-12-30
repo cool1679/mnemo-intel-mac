@@ -1,0 +1,169 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Mnemo.Core.Models.Flashcards;
+using Mnemo.Core.Models.Trash;
+using Mnemo.Core.Services;
+using Mnemo.Host.Contracts;
+using Mnemo.Host.Trash;
+using Mnemo.Host.Library;
+using Mnemo.Infrastructure.Services.Flashcards.Trash;
+using Mnemo.Infrastructure.Services.Library;
+using static Mnemo.Host.Contracts.Input;
+
+namespace Mnemo.Host.Flashcards;
+
+public static class LibraryEndpoints
+{
+    public static void MapFlashcardLibrary(this IEndpointRouteBuilder endpoints)
+    {
+        MapFolders(endpoints);
+        MapDecks(endpoints);
+        MapStudyCounts(endpoints);
+    }
+
+    private static void MapFolders(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/deck-folders", async (IFlashcardLibraryService library, CancellationToken cancellationToken) =>
+        {
+            var folders = await library.ListFoldersAsync(cancellationToken).ConfigureAwait(false);
+            return folders.Select(FolderDto.FromModel).ToList();
+        }).RequireLibraryReady();
+    }
+
+    private static void MapDecks(IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/decks", async (IFlashcardLibraryService library, CancellationToken cancellationToken) =>
+        {
+            var decks = await library.ListDecksAsync(cancellationToken).ConfigureAwait(false);
+            return decks.Select(DeckSummaryDto.FromModel).ToList();
+        }).RequireLibraryReady();
+
+        endpoints.MapPost("/api/decks", async (
+            CreateDeckDto body,
+            IFlashcardLibraryService library,
+            IFlashcardPresetService presets,
+            CancellationToken cancellationToken) =>
+        {
+            var name = body.Name?.Trim();
+            if (string.IsNullOrEmpty(name))
+                return Results.BadRequest(new ErrorDto("invalid_name", "A deck name is required."));
+            if (FlashcardTextValidation.TooLong(name, FlashcardTextLimits.MaxNameLength, "invalid_name", "A deck name", out var nameError))
+                return nameError;
+
+            var presetId = body.PresetId;
+            if (string.IsNullOrEmpty(presetId))
+                presetId = (await presets.GetOrCreateStandardAsync(cancellationToken).ConfigureAwait(false)).Id;
+
+            var header = await library.CreateDeckAsync(name, body.FolderId, presetId, cancellationToken).ConfigureAwait(false);
+            var summary = await library.GetDeckAsync(header.Id, cancellationToken).ConfigureAwait(false);
+            return summary is null
+                ? Results.StatusCode(StatusCodes.Status500InternalServerError)
+                : Results.Ok(DeckSummaryDto.FromModel(summary));
+        });
+
+        endpoints.MapGet("/api/decks/{id}", async (string id, IFlashcardLibraryService library, CancellationToken cancellationToken) =>
+        {
+            var deck = await library.GetDeckAsync(id, cancellationToken).ConfigureAwait(false);
+            return deck is null
+                ? Results.NotFound(new ErrorDto("unknown_deck", $"No deck '{id}'."))
+                : Results.Ok(DeckSummaryDto.FromModel(deck));
+        });
+
+        endpoints.MapPut("/api/decks/{id}", async (string id, UpdateDeckDto body, IFlashcardLibraryService library, CancellationToken cancellationToken) =>
+        {
+            var deck = await library.GetDeckAsync(id, cancellationToken).ConfigureAwait(false);
+            if (deck is null)
+                return Results.NotFound(new ErrorDto("unknown_deck", $"No deck '{id}'."));
+
+            var name = body.Name?.Trim();
+            if (string.IsNullOrEmpty(name))
+                return Results.BadRequest(new ErrorDto("invalid_name", "A deck name is required."));
+            if (FlashcardTextValidation.TooLong(name, FlashcardTextLimits.MaxNameLength, "invalid_name", "A deck name", out var nameError))
+                return nameError;
+
+            var description = body.Description;
+            if (description is not null
+                && FlashcardTextValidation.TooLong(description, FlashcardTextLimits.MaxDescriptionLength, "invalid_description", "A deck description", out var descriptionError))
+                return descriptionError;
+
+            await library.SaveDeckAsync(
+                    deck.Header with
+                    {
+                        Name = name,
+                        Description = description,
+                        Tags = FlashcardTextValidation.NormalizeTags(body.Tags),
+                        Icon = Blank(body.Icon),
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return Results.NoContent();
+        });
+
+        // A deleted deck keeps its cards and history for thirty days. Material that lives only in this deck goes with it.
+        endpoints.MapDelete("/api/decks/{id}", async (
+            string id,
+            ITrashService trash,
+            CancellationToken cancellationToken) =>
+        {
+            var action = await trash
+                .DeleteAsync([new TrashDeleteRequest(FlashcardDeckTrashSource.TrashKind, id)], cancellationToken)
+                .ConfigureAwait(false);
+
+            return action.Entries.Count == 0
+                ? Results.NotFound(new ErrorDto("unknown_deck", $"No deck '{id}'."))
+                : Results.Ok(TrashActionDto.FromModel(action));
+        }).RequireTrash();
+
+        endpoints.MapPost("/api/decks/{id}/move", async (string id, MoveDeckDto body, IFlashcardLibraryService library, CancellationToken cancellationToken) =>
+        {
+            var deck = await library.GetDeckAsync(id, cancellationToken).ConfigureAwait(false);
+            if (deck is null)
+                return Results.NotFound(new ErrorDto("unknown_deck", $"No deck '{id}'."));
+
+            await library.MoveDeckAsync(id, body.FolderId, body.SortOrder, cancellationToken).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequireLibraryReady();
+    }
+
+    private static void MapStudyCounts(IEndpointRouteBuilder endpoints)
+    {
+        // Backs the library banner. It counts every deck while the table only totals the rows a search left visible.
+        endpoints.MapGet("/api/study/due", async (IFlashcardStudyService study, CancellationToken cancellationToken) =>
+        {
+            var counts = await study.GetAggregateDueCountsAsync(cancellationToken).ConfigureAwait(false);
+            return DueCountsDto.FromModel(counts);
+        });
+
+        // Backs the overview's review-forecast widget. It is library-wide. A per-deck fan-out would send one request per deck.
+        endpoints.MapGet("/api/study/forecast", async (
+            int? days,
+            IFlashcardStudyService study,
+            CancellationToken cancellationToken) =>
+        {
+            var forecast = await study.GetReviewForecastAsync(days ?? 7, cancellationToken).ConfigureAwait(false);
+            return forecast.Select(ForecastDayDto.FromModel).ToList();
+        });
+
+        endpoints.MapGet("/api/study/forecast/decks", async (
+            int? days,
+            IFlashcardStudyService study,
+            CancellationToken cancellationToken) =>
+        {
+            var forecasts = await study.GetDeckForecastsAsync(days ?? 7, cancellationToken).ConfigureAwait(false);
+            return forecasts.Select(f => DeckForecastDto.FromModel(f.Key, f.Value)).ToList();
+        });
+
+        endpoints.MapGet("/api/decks/{id}/retention-trend", async (
+            string id,
+            int? days,
+            IFlashcardStatsService stats,
+            CancellationToken cancellationToken) =>
+        {
+            var window = Math.Clamp(days ?? 14, 1, 365);
+            var trend = await stats.GetRetentionTrendAsync(id, window, cancellationToken).ConfigureAwait(false);
+            return trend.Select(RetentionTrendPointDto.FromModel).ToList();
+        });
+    }
+
+}

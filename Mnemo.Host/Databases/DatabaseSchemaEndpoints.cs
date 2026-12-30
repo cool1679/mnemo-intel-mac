@@ -1,0 +1,885 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Mnemo.Core.Identity;
+using Mnemo.Core.Services;
+using Mnemo.Host.Contracts;
+using Mnemo.Host.Contracts.Databases;
+using Mnemo.Infrastructure.Services.Databases.Model;
+using Mnemo.Infrastructure.Services.Databases.Persistence;
+using static Mnemo.Host.Contracts.Input;
+using static Mnemo.Host.Databases.DatabaseRefusals;
+using static Mnemo.Infrastructure.Services.Databases.Model.DatabaseNames;
+
+namespace Mnemo.Host.Databases;
+
+/// <summary>
+/// Adding, changing and ordering the properties of a database and their options. Every route is one store write that
+/// replaces only the element it names. Elements this version cannot read stay as they were stored. In a body
+/// <c>set</c> holds new values and <c>clear</c> the keys to remove. Every route answers with the whole database.
+/// </summary>
+public static partial class DatabaseSchemaEndpoints
+{
+
+    public static void MapDatabaseSchema(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapPost("/api/databases/{id}/properties", AddPropertyAsync);
+        endpoints.MapPost("/api/databases/{id}/properties/{propertyId}/duplicate", DuplicatePropertyAsync);
+        endpoints.MapPut("/api/databases/{id}/properties/{propertyId}", EditPropertyAsync);
+        endpoints.MapDelete("/api/databases/{id}/properties/{propertyId}", DeletePropertyAsync);
+        endpoints.MapPost("/api/databases/{id}/properties/{propertyId}/options", AddOptionAsync);
+        endpoints.MapPut("/api/databases/{id}/properties/{propertyId}/options/{optionId}", EditOptionAsync);
+        endpoints.MapPut("/api/databases/{id}/properties/{propertyId}/options/{optionId}/position", MoveOptionAsync);
+        endpoints.MapDatabaseViews();
+    }
+
+    internal enum FoundKind
+    {
+        Missing,
+        Item,
+        Raw,
+    }
+
+    internal readonly record struct Found(int Index, FoundKind Kind);
+
+    /// <summary>
+    /// The first element with this id, also when this version cannot read it.
+    /// </summary>
+    internal static Found Find<T>(IReadOnlyList<Element<T>> elements, string id, Func<T, string> idOf) where T : class
+    {
+        for (var i = 0; i < elements.Count; i++)
+        {
+            var element = elements[i];
+            if (element.Item is { } item)
+            {
+                if (idOf(item) == id)
+                    return new Found(i, FoundKind.Item);
+                continue;
+            }
+
+            if (element.RawId == id)
+                return new Found(i, FoundKind.Raw);
+        }
+
+        return new Found(-1, FoundKind.Missing);
+    }
+
+    /// <summary>
+    /// A copy of a list and the index of one element in it. Returns the refusal when the element is missing or cannot
+    /// be read.
+    /// </summary>
+    private static (List<Element<T>> List, int Index, IResult? Refusal) Child<T>(
+        IReadOnlyList<Element<T>>? source,
+        string id,
+        Func<T, string> idOf,
+        Func<string, IResult> unknown) where T : class
+    {
+        var list = new List<Element<T>>(source ?? []);
+        var found = Find(list, id, idOf);
+        return found.Kind switch
+        {
+            FoundKind.Missing => (list, -1, unknown(id)),
+            FoundKind.Raw => (list, -1, ReadOnlyElement(id)),
+            _ => (list, found.Index, null),
+        };
+    }
+
+    /// <summary>Moves one element right after another or first when <paramref name="afterId"/> is null.</summary>
+    private static IResult? MoveAfter<T>(List<Element<T>> list, int index, string? afterId, Func<T, string> idOf, Func<string, IResult> unknown) where T : class
+    {
+        var moving = list[index];
+        list.RemoveAt(index);
+        var after = afterId is null ? -1 : Find(list, afterId, idOf).Index;
+        if (afterId is not null && after < 0)
+            return unknown(afterId);
+
+        list.Insert(after + 1, moving);
+        return null;
+    }
+
+    /// <summary>The result of an edit inside the store's callback. Either the changed record or a refusal.</summary>
+    private readonly record struct Outcome(DatabaseRecord? Record, IResult? Refusal)
+    {
+        /// <summary>The view to give another view's row order with the change, or null.</summary>
+        public ViewOrderCopy? Order { get; init; }
+
+        public static Outcome Changed(DatabaseRecord record) => new(record, null);
+
+        public static Outcome Refuse(IResult refusal) => new(null, refusal);
+    }
+
+    private static bool IsOptionType(string? type) =>
+        type is PropertyTypes.Select or PropertyTypes.Multi or PropertyTypes.Status;
+
+    /// <summary>
+    /// Runs one edit as one store write. Answers with the database or with the refusal of <paramref name="change"/>.
+    /// </summary>
+    private static async Task<IResult> EditAsync(
+        string id,
+        Func<DatabaseRecord, Outcome> change,
+        IDatabaseStore databases,
+        INoteService notes,
+        CancellationToken cancellationToken,
+        Func<DatabaseRow, IReadOnlyDictionary<string, CellValue>?>? changeValues = null)
+    {
+        IResult? refusal = null;
+        DatabaseRecord? before = null;
+        var updated = await databases.UpdateWithChangeAsync(id, current =>
+        {
+            refusal = null;
+            before = current;
+            var outcome = change(current);
+            refusal = outcome.Refusal;
+            return refusal is null ? new DatabaseRowsChange(outcome.Record, changeValues) { Order = outcome.Order } : null;
+        }, cancellationToken).ConfigureAwait(false);
+
+        return await AnswerAsync(id, refusal, before, updated, databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Like <see cref="EditAsync"/> for an edit that reads the cells of every row and rewrites them in the same
+    /// write. Rows reach the callback in sort key order.
+    /// </summary>
+    private static async Task<IResult> EditFromRowsAsync(
+        string id,
+        Func<DatabaseRecord, IReadOnlyList<DatabaseRow>, (Outcome Outcome, Func<DatabaseRow, IReadOnlyDictionary<string, CellValue>?>? ChangeValues)> change,
+        IDatabaseStore databases,
+        INoteService notes,
+        CancellationToken cancellationToken)
+    {
+        IResult? refusal = null;
+        DatabaseRecord? before = null;
+        var cells = new SchemaPrevious.Cells();
+        var updated = await databases.UpdateFromRowsAsync(id, (current, rows) =>
+        {
+            before = current;
+            var (outcome, changeValues) = change(current, rows);
+            refusal = outcome.Refusal;
+            return refusal is null ? new DatabaseRowsChange(outcome.Record, changeValues is null ? null : cells.Watch(changeValues)) : null;
+        }, cancellationToken).ConfigureAwait(false);
+
+        return await AnswerAsync(id, refusal, before, updated, databases, notes, cancellationToken, cells).ConfigureAwait(false);
+    }
+
+    /// <summary>Answers with the database. <c>previous</c> holds the stored values the edit replaced.</summary>
+    internal static async Task<IResult> AnswerAsync(
+        string id,
+        IResult? refusal,
+        DatabaseRecord? before,
+        DatabaseRecord? updated,
+        IDatabaseStore databases,
+        INoteService notes,
+        CancellationToken cancellationToken,
+        SchemaPrevious.Cells? cells = null)
+    {
+        if (refusal is not null)
+            return refusal;
+        if (updated is null)
+            return UnknownDatabase(id);
+
+        var dto = await DatabaseEndpoints.ToDtoAsync(updated, databases, notes, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(before is not null && SchemaPrevious.Describe(before, updated, cells) is { } previous
+            ? dto with { Previous = JsonSerializer.SerializeToElement(previous) }
+            : dto);
+    }
+
+    private static IResult? CheckKeys(
+        Dictionary<string, JsonElement>? set,
+        IReadOnlyList<string>? clear,
+        string[] setKeys,
+        string[] clearKeys)
+    {
+        if (set is not null)
+        {
+            foreach (var (key, value) in set)
+            {
+                if (!setKeys.Contains(key))
+                    return Invalid($"'{key}' cannot be set here.");
+                if (value.ValueKind == JsonValueKind.Null)
+                    return Invalid($"'{key}' is null. Use clear to remove a value.");
+            }
+        }
+
+        foreach (var key in clear ?? [])
+        {
+            if (!clearKeys.Contains(key))
+                return Invalid($"'{key}' cannot be cleared here.");
+        }
+
+        return null;
+    }
+
+    private static IResult? ReadText(Dictionary<string, JsonElement>? set, string key, int max, out string? value)
+    {
+        value = null;
+        if (set is null || !set.TryGetValue(key, out var element))
+            return null;
+        if (element.ValueKind != JsonValueKind.String || element.GetString() is not { } text)
+            return Invalid($"'{key}' must be text.");
+        if (text.Length > max)
+            return Invalid($"'{key}' is longer than {max} characters.");
+
+        value = text;
+        return null;
+    }
+
+    private static IResult? ReadFlag(Dictionary<string, JsonElement>? set, string key, out bool? value)
+    {
+        value = null;
+        if (set is null || !set.TryGetValue(key, out var element))
+            return null;
+        if (element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            return Invalid($"'{key}' must be true or false.");
+
+        value = element.GetBoolean();
+        return null;
+    }
+
+    private static IResult? CheckName(string? name, string what)
+    {
+        if (name is null)
+            return Invalid($"{what} needs a name, which may be empty.");
+        return name.Length > DatabaseLimits.Name ? Invalid($"A name is longer than {DatabaseLimits.Name} characters.") : null;
+    }
+
+    private static IResult? CheckColor(string? color) =>
+        color is { Length: > DatabaseLimits.Color } ? Invalid($"A color is longer than {DatabaseLimits.Color} characters.") : null;
+
+    private static IResult? CheckGroupValue(string? group) =>
+        group is not null && !StatusGroups.IsKnown(group) ? Invalid("A group is todo, doing or done.") : null;
+
+    /// <summary>A status option needs a group. An option of another type has none.</summary>
+    private static IResult? CheckGroupFits(string? type, string? group)
+    {
+        if (type == PropertyTypes.Status)
+            return group is null ? Invalid("A status option needs a group.") : null;
+        return group is null ? null : Invalid("Only a status option has a group.");
+    }
+
+    private static IResult? CheckNewOption(NewDatabaseOptionDto? option)
+    {
+        if (option is null)
+            return Invalid("An option is empty.");
+        return CheckName(option.Name, "An option") ?? CheckColor(option.Color) ?? CheckGroupValue(option.Group);
+    }
+
+    private static IResult? ReadNewOptions(Dictionary<string, JsonElement>? set, out List<NewDatabaseOptionDto>? options)
+    {
+        options = null;
+        if (set is null || !set.TryGetValue("options", out var element))
+            return null;
+        if (element.ValueKind != JsonValueKind.Array)
+            return Invalid("'options' must be a list.");
+
+        var read = new List<NewDatabaseOptionDto>();
+        foreach (var entry in element.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                return Invalid("An option must be an object.");
+
+            string? name = null;
+            string? color = null;
+            string? group = null;
+            foreach (var field in entry.EnumerateObject())
+            {
+                if (field.Name is not ("name" or "color" or "group"))
+                    return Invalid($"An option has no '{field.Name}'.");
+                if (field.Value.ValueKind == JsonValueKind.Null)
+                    continue;
+                if (field.Value.ValueKind != JsonValueKind.String)
+                    return Invalid($"An option's '{field.Name}' must be text.");
+
+                var text = field.Value.GetString();
+                switch (field.Name)
+                {
+                    case "name":
+                        name = text;
+                        break;
+                    case "color":
+                        color = text;
+                        break;
+                    default:
+                        group = text;
+                        break;
+                }
+            }
+
+            var option = new NewDatabaseOptionDto(name, color, group);
+            if (CheckNewOption(option) is { } refusal)
+                return refusal;
+            read.Add(option);
+        }
+
+        options = read;
+        return null;
+    }
+
+    /// <summary>
+    /// Adds the new options to <paramref name="into"/>. Returns a refusal when a group does not fit the type.
+    /// </summary>
+    private static IResult? AddOptions(
+        IReadOnlyList<NewDatabaseOptionDto> requested,
+        string? type,
+        ItemIds ids,
+        List<Element<SelectOption>> into)
+    {
+        foreach (var option in requested)
+        {
+            if (CheckGroupFits(type, option.Group) is { } refusal)
+                return refusal;
+        }
+
+        foreach (var option in requested)
+        {
+            into.Add(Element<SelectOption>.Of(new SelectOption(ids.Next())
+            {
+                Name = option.Name,
+                Color = option.Color,
+                Group = option.Group,
+            }));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// What a view with no visible list shows. These are the live properties in order with the Name property first.
+    /// </summary>
+    private static List<string> ShownWithoutList(IReadOnlyList<Element<DatabaseProperty>> properties)
+    {
+        var live = properties.Where(e => e.Item is { Deleted: not true }).Select(e => e.Item!.Id).ToList();
+        return [.. live.Where(i => i == TitlePropertyId), .. live.Where(i => i != TitlePropertyId)];
+    }
+
+    /// <summary>
+    /// The views after a new property is shown in one of them and in no other. It goes after the given property,
+    /// first or last.
+    /// </summary>
+    private static List<Element<DatabaseView>> ShownOnlyIn(DatabaseRecord record, string viewId, string propertyId, string? afterId, bool atStart)
+    {
+        var views = new List<Element<DatabaseView>>(record.Views);
+        var index = Find(record.Views, viewId, v => v.Id).Index;
+
+        // A view with no visible list shows every property. The others therefore pin what they showed.
+        var shownBefore = ShownWithoutList(record.Properties);
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (i != index && views[i].Item is { Visible: null } other)
+                views[i] = Element<DatabaseView>.Of(other with { Visible = shownBefore });
+        }
+
+        var view = record.Views[index].Item!;
+        var shown = new List<string>(view.Visible ?? shownBefore);
+        var after = afterId is null ? -1 : shown.IndexOf(afterId);
+        var place = atStart ? 0 : after < 0 ? shown.Count : after + 1;
+        // Without a list the new property shows last. Only another place needs a list.
+        if (view.Visible is not null || place < shown.Count)
+        {
+            shown.Insert(place, propertyId);
+            views[index] = Element<DatabaseView>.Of(view with { Visible = shown });
+        }
+
+        return views;
+    }
+
+    private static async Task<IResult> AddPropertyAsync(
+        string id,
+        AddDatabasePropertyDto body,
+        IDatabaseStore databases,
+        INoteService notes,
+        SidGenerator sids,
+        CancellationToken cancellationToken)
+    {
+        if (CheckName(body.Name, "A property") is { } nameRefusal)
+            return nameRefusal;
+
+        var type = Blank(body.Type);
+        if (type is null)
+            return Invalid("A property needs a type.");
+        if (type == PropertyTypes.Title || !PropertyTypes.IsKnown(type))
+            return PropertyType($"'{type}' is not a type a new property can have.");
+
+        var options = body.Options ?? [];
+        if (options.Count > 0 && !IsOptionType(type))
+            return PropertyType("Only a select, multi or status property has options.");
+        foreach (var option in options)
+        {
+            if (CheckNewOption(option) is { } refusal)
+                return refusal;
+            if (CheckGroupFits(type, option.Group) is { } fit)
+                return fit;
+        }
+
+        var viewId = Blank(body.ViewId);
+        var afterId = Blank(body.AfterPropertyId);
+        var atStart = body.AtStart == true;
+        if (atStart && afterId is not null)
+            return Invalid("A property goes at the start or after another property, not both.");
+        if (atStart && viewId is null)
+            return Invalid("A property at the start needs the view it is added from.");
+        var name = body.Name!;
+
+        return await EditAsync(id, record =>
+        {
+            if (viewId is not null && ViewTarget(record, viewId).Refusal is { } viewRefusal)
+                return Outcome.Refuse(viewRefusal);
+
+            var ids = new ItemIds(sids, record);
+            var propertyId = ids.Next();
+            var config = new PropertyConfig();
+            if (IsOptionType(type))
+            {
+                var added = new List<Element<SelectOption>>();
+                if (AddOptions(options, type, ids, added) is { } refusal)
+                    return Outcome.Refuse(refusal);
+                config = config with { Options = added };
+            }
+
+            var properties = new List<Element<DatabaseProperty>>(record.Properties);
+            properties.Add(Element<DatabaseProperty>.Of(new DatabaseProperty(propertyId)
+            {
+                Name = name,
+                Type = type,
+                Config = config,
+            }));
+
+            var views = viewId is null ? record.Views : ShownOnlyIn(record, viewId, propertyId, afterId, atStart);
+            return Outcome.Changed(record with { Properties = properties, Views = views });
+        }, databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Copies a property and its values and places the copy right after the original. The copied options get new ids.
+    /// The copied values and the default use the new ids. A value this version cannot read is left out of the copy.
+    /// So is a value that names an option it cannot read.
+    /// </summary>
+    private static async Task<IResult> DuplicatePropertyAsync(
+        string id,
+        string propertyId,
+        DuplicateDatabasePropertyDto body,
+        IDatabaseStore databases,
+        INoteService notes,
+        SidGenerator sids,
+        CancellationToken cancellationToken)
+    {
+        if (CheckName(body.Name, "A property") is { } nameRefusal)
+            return nameRefusal;
+        var viewId = Blank(body.ViewId);
+
+        return await EditFromRowsAsync(id, (record, _) =>
+        {
+            var (properties, index, refusal) = Child(record.Properties, propertyId, p => p.Id, UnknownProperty);
+            if (refusal is not null)
+                return (Outcome.Refuse(refusal), null);
+            var source = properties[index].Item!;
+            if (source.Id == TitlePropertyId)
+                return (Outcome.Refuse(Invalid("The Name property cannot be copied.")), null);
+            if (!PropertyTypes.IsKnown(source.Type))
+                return (Outcome.Refuse(ReadOnlyElement(propertyId)), null);
+            if (source.Deleted == true)
+                return (Outcome.Refuse(UnknownProperty(propertyId)), null);
+            if (viewId is not null && ViewTarget(record, viewId).Refusal is { } viewRefusal)
+                return (Outcome.Refuse(viewRefusal), null);
+
+            var ids = new ItemIds(sids, record);
+            var copyId = ids.Next();
+            var optionIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            var options = new List<Element<SelectOption>>();
+            foreach (var option in (source.Config?.Options).Live())
+            {
+                if (optionIds.TryAdd(option.Id, ids.Next()))
+                    options.Add(Element<SelectOption>.Of(option with { Id = optionIds[option.Id] }));
+            }
+
+            var config = source.Config;
+            if (config is not null)
+            {
+                config = config with
+                {
+                    Options = config.Options is null ? null : options,
+                    Default = config.Default is { } chosen ? optionIds.GetValueOrDefault(chosen) : null,
+                };
+            }
+
+            properties.Insert(index + 1, Element<DatabaseProperty>.Of(source with { Id = copyId, Name = body.Name, Config = config }));
+            var views = viewId is null ? record.Views : ShownOnlyIn(record, viewId, copyId, propertyId, atStart: false);
+
+            CellValue? Copy(CellValue value) => value switch
+            {
+                RawCell => null,
+                OptionCell cell => optionIds.TryGetValue(cell.OptionId, out var option) ? cell with { OptionId = option } : null,
+                MultiCell cell when cell.OptionIds.Where(optionIds.ContainsKey).Select(option => optionIds[option]).ToList() is { Count: > 0 } kept => cell with { OptionIds = kept },
+                MultiCell => null,
+                _ => value,
+            };
+            return (Outcome.Changed(record with { Properties = properties, Views = views }), row =>
+                row.Values.TryGetValue(propertyId, out var value) && Copy(value) is { } copied
+                    ? new Dictionary<string, CellValue>(row.Values) { [copyId] = copied }
+                    : null);
+        }, databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Reads <c>decimals</c>: a whole number from 0 to 5.</summary>
+    private static IResult? ReadDecimals(Dictionary<string, JsonElement>? set, out int? value)
+    {
+        value = null;
+        if (set is null || !set.TryGetValue("decimals", out var element))
+            return null;
+        if (element.ValueKind != JsonValueKind.Number || !element.TryGetInt32(out var places)
+            || places is < PropertySettings.MinDecimals or > PropertySettings.MaxDecimals)
+        {
+            return Invalid($"'decimals' must be a whole number from {PropertySettings.MinDecimals} to {PropertySettings.MaxDecimals}.");
+        }
+
+        value = places;
+        return null;
+    }
+
+    /// <summary>
+    /// Changes one property. A change to select, multi or status turns the text, number and date cells of the
+    /// property into options in the same write. See <see cref="OptionsFromValues"/>. The edit times of the rows do
+    /// not change.
+    /// </summary>
+    private static async Task<IResult> EditPropertyAsync(
+        string id,
+        string propertyId,
+        EditDatabasePropertyDto body,
+        IDatabaseStore databases,
+        INoteService notes,
+        SidGenerator sids,
+        CancellationToken cancellationToken)
+    {
+        string[] settingKeys = ["format", "decimals", "currency", "unit", "hour12", "default"];
+        if (CheckKeys(body.Set, body.Clear, ["name", "type", "deleted", "options", "description", .. settingKeys], ["description", .. settingKeys]) is { } keys)
+            return keys;
+        if (ReadText(body.Set, "name", DatabaseLimits.Name, out var name) is { } nameRefusal)
+            return nameRefusal;
+        if (ReadText(body.Set, "type", DatabaseLimits.Name, out var type) is { } typeRefusal)
+            return typeRefusal;
+        var trimmed = Blank(type);
+        if (type is not null && trimmed is null)
+            return PropertyType("A type is empty.");
+        type = trimmed;
+        if (type is not null && (type == PropertyTypes.Title || !PropertyTypes.IsKnown(type)))
+            return PropertyType($"'{type}' is not a type a property can be changed to.");
+        if (ReadFlag(body.Set, "deleted", out var deleted) is { } deletedRefusal)
+            return deletedRefusal;
+        if (ReadNewOptions(body.Set, out var newOptions) is { } optionsRefusal)
+            return optionsRefusal;
+        if (ReadText(body.Set, "description", PropertySettings.MaxDescription, out var description) is { } descriptionRefusal)
+            return descriptionRefusal;
+        if (description?.Any(char.IsControl) == true)
+            return Invalid("A description is one line.");
+        if (ReadText(body.Set, "format", DatabaseLimits.Name, out var format) is { } formatRefusal)
+            return formatRefusal;
+        if (ReadDecimals(body.Set, out var decimals) is { } decimalsRefusal)
+            return decimalsRefusal;
+        if (ReadText(body.Set, "currency", DatabaseLimits.Name, out var currency) is { } currencyRefusal)
+            return currencyRefusal;
+        if (currency is not null && !PropertySettings.IsCurrencyCode(currency))
+            return Invalid("'currency' must be a code of three capital letters, such as USD.");
+        if (ReadText(body.Set, "unit", DatabaseLimits.Name, out var unit) is { } unitRefusal)
+            return unitRefusal;
+        if (unit is not null && !PropertySettings.IsUnit(unit))
+            return Invalid($"'unit' must be 1 to {PropertySettings.MaxUnit} characters and cannot start with a digit, a sign or a decimal mark.");
+        if (ReadFlag(body.Set, "hour12", out var hour12) is { } hour12Refusal)
+            return hour12Refusal;
+        if (ReadText(body.Set, "default", DatabaseLimits.Name, out var defaultOption) is { } defaultRefusal)
+            return defaultRefusal;
+        var clear = body.Clear ?? [];
+        var touchesSettings = settingKeys.Any(key => body.Set?.ContainsKey(key) == true || clear.Contains(key));
+
+        Outcome Apply(DatabaseRecord record, IReadOnlyList<DatabaseRow>? rows, out Func<DatabaseRow, IReadOnlyDictionary<string, CellValue>?>? changeValues)
+        {
+            changeValues = null;
+            var (properties, index, refusal) = Child(record.Properties, propertyId, p => p.Id, UnknownProperty);
+            if (refusal is not null)
+                return Outcome.Refuse(refusal);
+
+            var property = properties[index].Item!;
+            if (property.Id == TitlePropertyId && (type is not null || deleted == true))
+                return Outcome.Refuse(ReservedProperty());
+            if (property.Id == TitlePropertyId && description is not null)
+                return Outcome.Refuse(Invalid("The title has no description."));
+            var knownType = PropertyTypes.IsKnown(property.Type);
+            if (!knownType && (type is not null || newOptions is not null || touchesSettings))
+                return Outcome.Refuse(ReadOnlyElement(propertyId));
+
+            var resultType = type ?? property.Type;
+            var updated = property with
+            {
+                Name = name ?? property.Name,
+                Description = description is not null ? Blank(description) : clear.Contains("description") ? null : property.Description,
+                Type = resultType,
+                Deleted = deleted ?? property.Deleted,
+            };
+            var ids = new ItemIds(sids, record);
+
+            if (newOptions is not null)
+            {
+                if (!IsOptionType(resultType))
+                    return Outcome.Refuse(PropertyType("Only a select, multi or status property has options."));
+
+                var options = new List<Element<SelectOption>>(property.Config?.Options ?? []);
+                if (AddOptions(newOptions, resultType, ids, options) is { } groupRefusal)
+                    return Outcome.Refuse(groupRefusal);
+                updated = updated with { Config = (property.Config ?? new PropertyConfig()) with { Options = options } };
+            }
+
+            if (rows is not null && property.Type != resultType && IsOptionType(resultType))
+            {
+                var plan = OptionsFromValues.Make(updated, resultType, rows, DatabaseLimits.Name, ids.Next);
+                updated = updated with { Config = (updated.Config ?? new PropertyConfig()) with { Options = plan.Options.ToList() } };
+                changeValues = row => plan.Rewrite(row.Values);
+            }
+
+            if (touchesSettings)
+            {
+                var config = updated.Config ?? new PropertyConfig();
+                if (format is not null)
+                {
+                    if (!PropertySettings.IsKnownFormat(resultType, format))
+                        return Outcome.Refuse(Invalid($"'{format}' is not a format a {resultType} property has."));
+                    config = config with { Format = format };
+                }
+                else if (clear.Contains("format"))
+                {
+                    config = config with { Format = null };
+                }
+
+                if (((decimals is not null || currency is not null || unit is not null) && resultType != PropertyTypes.Number)
+                    || (hour12 is not null && resultType != PropertyTypes.Date))
+                    return Outcome.Refuse(PropertyType("Decimals, currency and unit belong to a number property and hour12 to a date property."));
+
+                config = decimals is { } places ? config with { Decimals = places } : clear.Contains("decimals") ? config with { Decimals = null } : config;
+                config = currency is not null ? config with { Currency = currency } : clear.Contains("currency") ? config with { Currency = null } : config;
+                config = unit is not null ? config with { Unit = unit } : clear.Contains("unit") ? config with { Unit = null } : config;
+                if ((format == PropertySettings.NumberCurrency && config.Currency is null) || (format == PropertySettings.NumberUnit && config.Unit is null))
+                    return Outcome.Refuse(Invalid($"The format '{format}' needs '{format}' set too."));
+                config = hour12 is { } twelve ? config with { Hour12 = twelve } : clear.Contains("hour12") ? config with { Hour12 = null } : config;
+
+                if (defaultOption is not null)
+                {
+                    if (resultType != PropertyTypes.Status)
+                        return Outcome.Refuse(PropertyType("Only a status property has a default."));
+
+                    if (!config.Options.Live().Any(option => option.Id == defaultOption))
+                        return Outcome.Refuse(Invalid($"'{defaultOption}' is not a live option of that property."));
+                    config = config with { Default = defaultOption };
+                }
+                else if (clear.Contains("default"))
+                {
+                    config = config with { Default = null };
+                }
+
+                updated = updated with { Config = config };
+            }
+
+            properties[index] = Element<DatabaseProperty>.Of(updated);
+            return Outcome.Changed(record with { Properties = properties });
+        }
+
+        // Rows are only read when the property may become an option type.
+        if (type is not null && IsOptionType(type))
+        {
+            return await EditFromRowsAsync(id, (record, rows) =>
+            {
+                var outcome = Apply(record, rows, out var changeValues);
+                return (outcome, changeValues);
+            }, databases, notes, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await EditAsync(id, record => Apply(record, null, out _), databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The property whose options a route names. Returns the refusal when it is missing, cannot be read or has no
+    /// options.
+    /// </summary>
+    private static (int Index, DatabaseProperty? Property, IResult? Refusal) OptionOwner(DatabaseRecord record, string propertyId)
+    {
+        var (properties, index, refusal) = Child(record.Properties, propertyId, p => p.Id, UnknownProperty);
+        if (refusal is not null)
+            return (-1, null, refusal);
+
+        var property = properties[index].Item!;
+        if (!PropertyTypes.IsKnown(property.Type))
+            return (-1, null, ReadOnlyElement(propertyId));
+        if (!IsOptionType(property.Type))
+            return (-1, null, PropertyType("Only a select, multi or status property has options."));
+
+        return (index, property, null);
+    }
+
+    private static Outcome WithOptions(DatabaseRecord record, int index, DatabaseProperty property, List<Element<SelectOption>> options)
+    {
+        var properties = new List<Element<DatabaseProperty>>(record.Properties)
+        {
+            [index] = Element<DatabaseProperty>.Of(property with { Config = (property.Config ?? new PropertyConfig()) with { Options = options } }),
+        };
+        return Outcome.Changed(record with { Properties = properties });
+    }
+
+    private static async Task<IResult> AddOptionAsync(
+        string id,
+        string propertyId,
+        AddDatabaseOptionDto body,
+        IDatabaseStore databases,
+        INoteService notes,
+        SidGenerator sids,
+        CancellationToken cancellationToken)
+    {
+        var requested = new NewDatabaseOptionDto(body.Name, body.Color, body.Group);
+        if (CheckNewOption(requested) is { } refusal)
+            return refusal;
+
+        var afterId = Blank(body.AfterOptionId);
+        return await EditAsync(id, record =>
+        {
+            var (index, property, ownerRefusal) = OptionOwner(record, propertyId);
+            if (property is null)
+                return Outcome.Refuse(ownerRefusal!);
+
+            var options = new List<Element<SelectOption>>(property.Config?.Options ?? []);
+            var insertAt = options.Count;
+            if (afterId is not null)
+            {
+                var after = Find(options, afterId, o => o.Id);
+                if (after.Kind == FoundKind.Missing)
+                    return Outcome.Refuse(UnknownOption(afterId));
+                insertAt = after.Index + 1;
+            }
+
+            var added = new List<Element<SelectOption>>();
+            if (AddOptions([requested], property.Type, new ItemIds(sids, record), added) is { } fit)
+                return Outcome.Refuse(fit);
+            options.Insert(insertAt, added[0]);
+            return WithOptions(record, index, property, options);
+        }, databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Permanently removes a property that is already marked deleted. Its cells in every row and everything views
+    /// store about it go too. The edit times of the rows do not change.
+    /// </summary>
+    private static async Task<IResult> DeletePropertyAsync(
+        string id,
+        string propertyId,
+        IDatabaseStore databases,
+        INoteService notes,
+        CancellationToken cancellationToken) =>
+        await EditAsync(id, record =>
+        {
+            if (propertyId == TitlePropertyId)
+                return Outcome.Refuse(ReservedProperty());
+            var (properties, index, refusal) = Child(record.Properties, propertyId, p => p.Id, UnknownProperty);
+            if (refusal is not null)
+                return Outcome.Refuse(refusal);
+            if (properties[index].Item!.Deleted != true)
+                return Outcome.Refuse(Results.Conflict(new ErrorDto("database_property_live", $"The property '{propertyId}' is not deleted. Delete it first.")));
+
+            properties.RemoveAt(index);
+            var views = record.Views.Select(e => e.Item is { } view ? Element<DatabaseView>.Of(WithoutProperty(view, propertyId)) : e).ToList();
+            return Outcome.Changed(record with { Properties = properties, Views = views });
+        }, databases, notes, cancellationToken, row =>
+            row.Values.ContainsKey(propertyId)
+                ? row.Values.Where(pair => pair.Key != propertyId).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+                : null).ConfigureAwait(false);
+
+    private static DatabaseView WithoutProperty(DatabaseView view, string propertyId)
+    {
+        var widths = view.Widths is { } w && w.ContainsKey(propertyId)
+            ? w.Where(pair => pair.Key != propertyId).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+            : view.Widths;
+        var calcs = view.Calcs is { } c && c.ContainsKey(propertyId)
+            ? c.Where(pair => pair.Key != propertyId).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+            : view.Calcs;
+
+        return view with
+        {
+            Visible = view.Visible?.Where(i => i != propertyId).ToList(),
+            Widths = widths,
+            Calcs = calcs,
+            Filters = view.Filters?.Where(e => e.Item?.PropertyId != propertyId).ToList(),
+            Sorts = view.Sorts?.Where(e => e.Item?.PropertyId != propertyId).ToList(),
+            Group = view.Group?.PropertyId == propertyId ? null : view.Group,
+        };
+    }
+
+    private static async Task<IResult> EditOptionAsync(
+        string id,
+        string propertyId,
+        string optionId,
+        EditDatabaseOptionDto body,
+        IDatabaseStore databases,
+        INoteService notes,
+        CancellationToken cancellationToken)
+    {
+        if (CheckKeys(body.Set, body.Clear, ["name", "color", "group", "deleted"], ["color"]) is { } keys)
+            return keys;
+        if (ReadText(body.Set, "name", DatabaseLimits.Name, out var name) is { } nameRefusal)
+            return nameRefusal;
+        if (ReadText(body.Set, "color", DatabaseLimits.Color, out var color) is { } colorRefusal)
+            return colorRefusal;
+        if (ReadText(body.Set, "group", DatabaseLimits.Name, out var group) is { } groupRefusal)
+            return groupRefusal;
+        if (CheckGroupValue(group) is { } groupValue)
+            return groupValue;
+        if (ReadFlag(body.Set, "deleted", out var deleted) is { } deletedRefusal)
+            return deletedRefusal;
+        var clearColor = color is null && body.Clear?.Contains("color") == true;
+
+        return await EditAsync(id, record =>
+        {
+            var (index, property, ownerRefusal) = OptionOwner(record, propertyId);
+            if (property is null)
+                return Outcome.Refuse(ownerRefusal!);
+
+            var (options, at, refusal) = Child(property.Config?.Options, optionId, o => o.Id, UnknownOption);
+            if (refusal is not null)
+                return Outcome.Refuse(refusal);
+            if (group is not null && property.Type != PropertyTypes.Status)
+                return Outcome.Refuse(Invalid("Only a status option has a group."));
+
+            var option = options[at].Item!;
+            options[at] = Element<SelectOption>.Of(option with
+            {
+                Name = name ?? option.Name,
+                Color = clearColor ? null : color ?? option.Color,
+                Group = group ?? option.Group,
+                Deleted = deleted ?? option.Deleted,
+            });
+            return WithOptions(record, index, property, options);
+        }, databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> MoveOptionAsync(
+        string id,
+        string propertyId,
+        string optionId,
+        MoveDatabaseOptionDto body,
+        IDatabaseStore databases,
+        INoteService notes,
+        CancellationToken cancellationToken)
+    {
+        var afterId = Blank(body.AfterOptionId);
+        if (afterId == optionId)
+            return Invalid("An option cannot be placed after itself.");
+
+        return await EditAsync(id, record =>
+        {
+            var (index, property, ownerRefusal) = OptionOwner(record, propertyId);
+            if (property is null)
+                return Outcome.Refuse(ownerRefusal!);
+
+            var (options, at, refusal) = Child(property.Config?.Options, optionId, o => o.Id, UnknownOption);
+            if (refusal is not null)
+                return Outcome.Refuse(refusal);
+            if (MoveAfter(options, at, afterId, o => o.Id, UnknownOption) is { } afterRefusal)
+                return Outcome.Refuse(afterRefusal);
+
+            return WithOptions(record, index, property, options);
+        }, databases, notes, cancellationToken).ConfigureAwait(false);
+    }
+}

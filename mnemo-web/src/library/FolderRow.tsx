@@ -1,0 +1,153 @@
+import { AppIcon } from "@/components/icon/AppIcon"
+import {
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSubMenu,
+} from "@/components/ui/context-menu"
+import { useInlineEditor } from "@/components/ui/useInlineEditor"
+import { useT } from "@/i18n/useT"
+import { cn } from "@/lib/utils"
+import { RenameInput } from "@/library/tree/RenameInput"
+import { Row } from "@/library/tree/Row"
+import type { TreeDragHandle } from "@/library/tree/geometry"
+import { usePinWhileEditing } from "@/library/tree/renaming"
+import type { RowPosition } from "@/library/tree/row-model"
+import { MARK, keyOpens } from "@/library/tree/row-parts"
+import type { TreeDrag } from "@/library/useLibraryDrag"
+
+import type { FolderActions } from "./folder-actions"
+import { NewMenuContent } from "./NewMenuItems"
+import type { FolderRowModel } from "./tree-model"
+import { CREATE_ICON, CREATE_KEY, KIND_KEY, newKinds } from "./types"
+
+export function FolderRow({
+  row,
+  treeKey,
+  position,
+  drag,
+  actions,
+  onToggle,
+  onDelete,
+  onRename,
+  onNewFolder,
+}: {
+  row: FolderRowModel
+  treeKey: string
+  position?: RowPosition
+  drag: TreeDrag
+  actions: FolderActions
+  onToggle: (id: string) => void
+  onDelete: (row: FolderRowModel) => void
+  onRename: (folderId: string, name: string) => Promise<void>
+  onNewFolder: (parentId: string) => void
+}) {
+  const t = useT()
+  const lt = (key: string) => t("Library", key)
+  const rename = useInlineEditor()
+  const { folder } = row
+  usePinWhileEditing(treeKey, rename.editing)
+  const handle: TreeDragHandle = { key: treeKey, kind: "folder", id: folder.id, label: folder.name }
+  const { kinds } = actions
+  const primary = kinds[0] ?? "note"
+  const several = kinds.length > 1
+
+  const commit = async (name: string) => {
+    rename.close()
+    const trimmed = name.trim()
+    if (trimmed && trimmed !== folder.name) await onRename(folder.id, trimmed)
+  }
+
+  return (
+    <Row
+      treeKey={treeKey}
+      rowKind="folder"
+      id={folder.id}
+      depth={row.depth}
+      position={position}
+      folderId={folder.id}
+      expanded={row.expanded}
+      drag={drag}
+      handle={handle}
+      editing={rename.editing ? <RenameInput initial={folder.name} onCommit={commit} onCancel={rename.close} /> : null}
+      onActivate={() => onToggle(folder.id)}
+      onKeyActivate={keyOpens(() => onToggle(folder.id))}
+      onDoubleClick={rename.open}
+      leading={
+        <span aria-hidden className={MARK}>
+          <AppIcon name={row.expanded ? "folder-open" : "folder"} size={16} className="group-hover:hidden group-focus-visible:hidden" />
+          <AppIcon
+            name="common/chevron-right"
+            size={15}
+            className={cn("hidden group-hover:inline-flex group-focus-visible:inline-flex", row.expanded && "rotate-90")}
+          />
+        </span>
+      }
+      label={folder.name}
+      add={{
+        label: lt("New"),
+        menu: (
+          <NewMenuContent
+            align="end"
+            kinds={kinds}
+            inFolder={folder.name}
+            create={(kind) => actions.create(kind, folder.id)}
+            newFolder={() => onNewFolder(folder.id)}
+            onImport={() => (several ? actions.importAll(folder) : actions.importInto(kinds[0] ?? "note", folder))}
+          />
+        ),
+      }}
+      opensDialog={rename.opensEditor}
+      menu={
+        <>
+          {newKinds(kinds).map((kind) => (
+            <ContextMenuItem key={kind} icon={CREATE_ICON[kind]} onSelect={() => actions.create(kind, folder.id)}>
+              {lt(CREATE_KEY[kind])}
+            </ContextMenuItem>
+          ))}
+          <ContextMenuItem icon="common/folder" onSelect={() => onNewFolder(folder.id)}>
+            {lt("NewFolderInside")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          {several ? (
+            <>
+              <ContextMenuItem icon="common/download" onSelect={() => actions.importAll(folder)}>
+                {lt("ImportHere")}
+              </ContextMenuItem>
+              <ContextMenuSubMenu icon="common/upload" label={lt("Export")}>
+                {kinds.map((kind) => (
+                  <ContextMenuItem
+                    key={kind}
+                    disabled={!actions.hasItems(kind, folder.id)}
+                    onSelect={() => actions.exportFrom(kind, folder)}
+                  >
+                    {lt(KIND_KEY[kind])}
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubMenu>
+            </>
+          ) : (
+            <>
+              <ContextMenuItem icon="common/download" onSelect={() => actions.importInto(primary, folder)}>
+                {lt("ImportHere")}
+              </ContextMenuItem>
+              <ContextMenuItem
+                icon="common/upload"
+                disabled={!actions.hasItems(primary, folder.id)}
+                onSelect={() => actions.exportFrom(primary, folder)}
+              >
+                {lt("Export")}
+              </ContextMenuItem>
+            </>
+          )}
+          <ContextMenuItem icon="flyout/rename" onSelect={rename.openFromMenu}>
+            {lt("Rename")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem icon="common/trash" danger onSelect={() => onDelete(row)}>
+            {lt("DeleteFolder")}
+          </ContextMenuItem>
+        </>
+      }
+    />
+  )
+}

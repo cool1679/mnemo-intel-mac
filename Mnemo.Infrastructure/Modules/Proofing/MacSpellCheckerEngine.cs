@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Mnemo.Core.Enums;
+using Mnemo.Core.Models.Proofing;
+using Mnemo.Core.Services;
+using Mnemo.Core.Services.Proofing;
+
+namespace Mnemo.Infrastructure.Modules.Proofing;
+
+/// <summary>The checker is not thread safe so every call takes one lock. Learn and ignore are never called.</summary>
+public sealed class MacSpellCheckerEngine : IProofingEngine
+{
+    private const string LogCategory = "Proofing";
+    private const string WarmWord = "the";
+
+    // The language list is read every few seconds so failures are logged once.
+    private int _listFailureLogged;
+
+    private readonly ILoggerService _logger;
+    private readonly INativeSpellChecker _native;
+    private readonly object _gate = new();
+    private readonly ConcurrentDictionary<string, LanguageState> _states = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TimedValue<IReadOnlyDictionary<string, string>> _supported = new(new Dictionary<string, string>(), SystemSpelling.LanguageCacheLifetime);
+
+    public MacSpellCheckerEngine(ILoggerService logger)
+        : this(logger, CreateNative())
+    {
+    }
+
+    internal MacSpellCheckerEngine(ILoggerService logger, INativeSpellChecker native)
+    {
+        _logger = logger;
+        _native = native;
+    }
+
+    public string Id => "macos";
+
+    public IReadOnlyList<string> Languages => [.. Supported().Keys.Order(StringComparer.OrdinalIgnoreCase)];
+
+    public int Priority(string language) => ProofingEnginePriorities.System;
+
+    public string SourceOf(string language) => ProofingLanguageSource.System;
+
+    public bool IsReady(string language) =>
+        _states.TryGetValue(language, out var state) && state == LanguageState.Ready;
+
+    public bool HasFailed(string language) =>
+        _states.TryGetValue(language, out var state) && state == LanguageState.Broken;
+
+    public async ValueTask<IReadOnlyList<ProofingIssue>> CheckAsync(string language, string text, CancellationToken ct)
+    {
+        if (!TryResolve(language, out var native))
+            return [];
+
+        // An empty check is how the status route warms a language.
+        if (string.IsNullOrEmpty(text))
+            return await Task.Run(() => Warm(language, native), ct).ConfigureAwait(false);
+
+        var tokens = ProofingTokenizer.Tokenize(text, ct);
+        if (tokens.Count == 0)
+            return [];
+
+        return await Task.Run(() => CheckTokens(language, native, text, tokens, ct), ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask<IReadOnlyList<ProofingFix>> SuggestAsync(
+        string language,
+        ProofingIssue issue,
+        string text,
+        CancellationToken ct)
+    {
+        if (!TryResolve(language, out var native) || string.IsNullOrEmpty(issue.Text))
+            return [];
+
+        var word = ProofingText.Composed(issue.Text);
+        var guesses = await Task.Run(() => Guess(language, native, word), ct).ConfigureAwait(false);
+        return [.. MacSpellTags.Suggestions(guesses, word, ProofingService.MaxSuggestions).Select(s => new ProofingFix(s, null))];
+    }
+
+    private static INativeSpellChecker CreateNative() =>
+        OperatingSystem.IsMacOS()
+            ? new ObjcSpellChecker()
+            : throw new PlatformNotSupportedException("The macOS spell checker needs macOS.");
+
+    private bool TryResolve(string language, out string native)
+    {
+        native = string.Empty;
+        if (HasFailed(language) || !Supported().TryGetValue(language, out var tag))
+            return false;
+
+        native = tag;
+        return true;
+    }
+
+    private IReadOnlyList<ProofingIssue> Warm(string language, string native)
+    {
+        try
+        {
+            lock (_gate)
+                _native.IsMisspelled(native, WarmWord);
+
+            _states.TryAdd(language, LanguageState.Ready);
+        }
+        catch (Exception ex) when (IsNativeFailure(ex))
+        {
+            MarkBroken(language, ex);
+        }
+
+        return [];
+    }
+
+    private IReadOnlyList<ProofingIssue> CheckTokens(
+        string language,
+        string native,
+        string text,
+        IReadOnlyList<ProofingToken> tokens,
+        CancellationToken ct)
+    {
+        var issues = new List<ProofingIssue>();
+        try
+        {
+            foreach (var token in tokens)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                var word = text[token.Start..token.End];
+                bool misspelled;
+                lock (_gate)
+                    misspelled = _native.IsMisspelled(native, ProofingText.Composed(word));
+
+                if (!misspelled)
+                    continue;
+
+                issues.Add(SystemSpelling.Issue(token, word));
+            }
+        }
+        catch (Exception ex) when (IsNativeFailure(ex))
+        {
+            MarkBroken(language, ex);
+            return [];
+        }
+
+        _states.TryAdd(language, LanguageState.Ready);
+        return issues;
+    }
+
+    private IReadOnlyList<string> Guess(string language, string native, string word)
+    {
+        try
+        {
+            lock (_gate)
+                return _native.Guesses(native, word);
+        }
+        catch (Exception ex) when (IsNativeFailure(ex))
+        {
+            MarkBroken(language, ex);
+            return [];
+        }
+    }
+
+    private static bool IsNativeFailure(Exception ex) =>
+        ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException or PlatformNotSupportedException;
+
+    private void MarkBroken(string language, Exception ex)
+    {
+        _logger.Log(LogLevel.Error, LogCategory, $"The macOS spell checker for '{language}' failed.", ex);
+        _states[language] = LanguageState.Broken;
+    }
+
+    private IReadOnlyDictionary<string, string> Supported()
+    {
+        lock (_gate)
+        {
+            if (_supported.IsFresh)
+                return _supported.Value;
+
+            _supported.Stamp();
+            try
+            {
+                _supported.Value = MacSpellTags.Published(_native.AvailableLanguages());
+            }
+            catch (Exception ex) when (IsNativeFailure(ex))
+            {
+                if (Interlocked.Exchange(ref _listFailureLogged, 1) == 0)
+                    _logger.Log(LogLevel.Error, LogCategory, "The macOS spell checker languages could not be read.", ex);
+            }
+
+            return _supported.Value;
+        }
+    }
+
+    private enum LanguageState
+    {
+        Ready,
+        Broken,
+    }
+}

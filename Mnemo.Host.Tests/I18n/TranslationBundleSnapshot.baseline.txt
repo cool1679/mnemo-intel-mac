@@ -1,0 +1,261 @@
+# Fingerprint of the translation bundle the host serves, one block per culture.
+# Namespaces are ordinal sorted; the number after each is how many keys it serves.
+# The hash covers every namespace, key and value, so a changed string moves it too.
+
+culture en
+sha256 b439993818a2d94032fb199c9081ecfded07d6c84ad91e6c8488fbf23c64b60e
+namespaces 38
+keys 3482
+  App 80
+  Common 129
+  EmojiPicker 16
+  Errors 77
+  FlashcardMemory 8
+  FlashcardStats 8
+  Flashcards 615
+  GlobalSearch 62
+  Inbox 31
+  Keybinds 186
+  Library 44
+  Mindmap 428
+  Notes 276
+  NotesEditor 581
+  Onboarding 40
+  Overview 43
+  Permissions 6
+  RecentDecks 8
+  RecentNotes 8
+  Settings 307
+  Sidebar 32
+  StudyGoals 14
+  Sync 114
+  Topbar 22
+  TransferWarnings 121
+  Trash 83
+  UsageSummary 22
+  WidgetActivity 8
+  WidgetConfig 6
+  WidgetDeck 13
+  WidgetForecast 7
+  WidgetGoals 18
+  WidgetLeeches 4
+  WidgetLibrary 35
+  WidgetRecent 6
+  WidgetRetention 4
+  WidgetStreak 7
+  WidgetToday 13
+
+culture de
+sha256 86605b97a71b97db1e42f7cc628ca7665501d5269965b9aefaa7b903da16aa6f
+namespaces 38
+keys 3482
+  App 80
+  Common 129
+  EmojiPicker 16
+  Errors 77
+  FlashcardMemory 8
+  FlashcardStats 8
+  Flashcards 615
+  GlobalSearch 62
+  Inbox 31
+  Keybinds 186
+  Library 44
+  Mindmap 428
+  Notes 276
+  NotesEditor 581
+  Onboarding 40
+  Overview 43
+  Permissions 6
+  RecentDecks 8
+  RecentNotes 8
+  Settings 307
+  Sidebar 32
+  StudyGoals 14
+  Sync 114
+  Topbar 22
+  TransferWarnings 121
+  Trash 83
+  UsageSummary 22
+  WidgetActivity 8
+  WidgetConfig 6
+  WidgetDeck 13
+  WidgetForecast 7
+  WidgetGoals 18
+  WidgetLeeches 4
+  WidgetLibrary 35
+  WidgetRecent 6
+  WidgetRetention 4
+  WidgetStreak 7
+  WidgetToday 13
+
+culture es
+sha256 43fcf6150b352d5773692d9b8506d522dea5e7b4d131fbe121c60e005193a1dd
+namespaces 38
+keys 3482
+  App 80
+  Common 129
+  EmojiPicker 16
+  Errors 77
+  FlashcardMemory 8
+  FlashcardStats 8
+  Flashcards 615
+  GlobalSearch 62
+  Inbox 31
+  Keybinds 186
+  Library 44
+  Mindmap 428
+  Notes 276
+  NotesEditor 581
+  Onboarding 40
+  Overview 43
+  Permissions 6
+  RecentDecks 8
+  RecentNotes 8
+  Settings 307
+  Sidebar 32
+  StudyGoals 14
+  Sync 114
+  Topbar 22
+  TransferWarnings 121
+  Trash 83
+  UsageSummary 22
+  WidgetActivity 8
+  WidgetConfig 6
+  WidgetDeck 13
+  WidgetForecast 7
+  WidgetGoals 18
+  WidgetLeeches 4
+  WidgetLibrary 35
+  WidgetRecent 6
+  WidgetRetention 4
+  WidgetStreak 7
+  WidgetToday 13
+
+culture fr
+sha256 771058526701335ca110e101e56f96eaf49365f3078eecd59b253c60977958cb
+namespaces 38
+keys 3482
+  App 80
+  Common 129
+  EmojiPicker 16
+  Errors 77
+  FlashcardMemory 8
+  FlashcardStats 8
+  Flashcards 615
+  GlobalSearch 62
+  Inbox 31
+  Keybinds 186
+  Library 44
+  Mindmap 428
+  Notes 276
+  NotesEditor 581
+  Onboarding 40
+  Overview 43
+  Permissions 6
+  RecentDecks 8
+  RecentNotes 8
+  Settings 307
+  Sidebar 32
+  StudyGoals 14
+  Sync 114
+  Topbar 22
+  TransferWarnings 121
+  Trash 83
+  UsageSummary 22
+  WidgetActivity 8
+  WidgetConfig 6
+  WidgetDeck 13
+  WidgetForecast 7
+  WidgetGoals 18
+  WidgetLeeches 4
+  WidgetLibrary 35
+  WidgetRecent 6
+  WidgetRetention 4
+  WidgetStreak 7
+  WidgetToday 13
+
+culture ja
+sha256 6e9941b99e05e901f9220013254cb14c132b0b069be05eaa4dfca3f160414626
+namespaces 38
+keys 3482
+  App 80
+  Common 129
+  EmojiPicker 16
+  Errors 77
+  FlashcardMemory 8
+  FlashcardStats 8
+  Flashcards 615
+  GlobalSearch 62
+  Inbox 31
+  Keybinds 186
+  Library 44
+  Mindmap 428
+  Notes 276
+  NotesEditor 581
+  Onboarding 40
+  Overview 43
+  Permissions 6
+  RecentDecks 8
+  RecentNotes 8
+  Settings 307
+  Sidebar 32
+  StudyGoals 14
+  Sync 114
+  Topbar 22
+  TransferWarnings 121
+  Trash 83
+  UsageSummary 22
+  WidgetActivity 8
+  WidgetConfig 6
+  WidgetDeck 13
+  WidgetForecast 7
+  WidgetGoals 18
+  WidgetLeeches 4
+  WidgetLibrary 35
+  WidgetRecent 6
+  WidgetRetention 4
+  WidgetStreak 7
+  WidgetToday 13
+
+culture nb
+sha256 e99fcd99fd1e892a74a23bd23169367cbea230b5bee6ebb619bc60407998fad6
+namespaces 38
+keys 3482
+  App 80
+  Common 129
+  EmojiPicker 16
+  Errors 77
+  FlashcardMemory 8
+  FlashcardStats 8
+  Flashcards 615
+  GlobalSearch 62
+  Inbox 31
+  Keybinds 186
+  Library 44
+  Mindmap 428
+  Notes 276
+  NotesEditor 581
+  Onboarding 40
+  Overview 43
+  Permissions 6
+  RecentDecks 8
+  RecentNotes 8
+  Settings 307
+  Sidebar 32
+  StudyGoals 14
+  Sync 114
+  Topbar 22
+  TransferWarnings 121
+  Trash 83
+  UsageSummary 22
+  WidgetActivity 8
+  WidgetConfig 6
+  WidgetDeck 13
+  WidgetForecast 7
+  WidgetGoals 18
+  WidgetLeeches 4
+  WidgetLibrary 35
+  WidgetRecent 6
+  WidgetRetention 4
+  WidgetStreak 7
+  WidgetToday 13

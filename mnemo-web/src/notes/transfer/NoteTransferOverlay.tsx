@@ -1,0 +1,264 @@
+import { useMemo, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+
+import { navigate } from "@/app/router"
+import { importingLabel, replaceLabel, replaceWarning, REPLACE_BUTTON_CLASS } from "@/components/transfer/import-queue"
+import { ConflictRow } from "@/components/transfer/ImportStatus"
+import { ExportFormatList } from "@/components/transfer/ExportFormatList"
+import { TransferShell, type TransferDirection } from "@/components/transfer/TransferShell"
+import { AddButton } from "@/components/transfer/AddButton"
+import { useImportPicker } from "@/components/transfer/useImportPicker"
+import { useDroppedFiles } from "@/components/transfer/useDroppedFiles"
+import { dropRoots, pickedFolder, walkDrop } from "@/components/transfer/folder-walk"
+import type { PickedFile } from "@/components/transfer/import-queue"
+import { useExportRun } from "@/components/transfer/useExportRun"
+import { useConflictChoice, useExportFormat, useFormatsErrorToast, useItemPhrase, useResetConflict } from "@/components/transfer/useTransferDialog"
+import { tPlural } from "@/i18n/plural"
+import { useT } from "@/i18n/useT"
+import { importConflicts } from "@/library/import/conflicts"
+import { announceLibraryImport, refreshAfterImport } from "@/library/import/finish"
+import { ImportList } from "@/library/import/ImportList"
+import { acceptedExtensions, importsAny } from "@/library/import/route"
+import { useLibraryImport, type SinkRow } from "@/library/import/useLibraryImport"
+import { useFileDropCount } from "@/lib/useFileDrop"
+import { useNoteFoldersQuery, useNotesQuery } from "@/notes/api"
+import { toast } from "@/stores/toast"
+
+import { discardNoteUpload, runNoteExport, runNoteImport, uploadNoteImage, useNoteTransferFormatsQuery } from "./api"
+import { useNoteTransfer, type NoteTransferTarget } from "./store"
+import { exportFormats, markdownCollisions, type QueuedFile } from "./transfer"
+import { addVaultImages, stageVaultImages } from "./vault-images"
+
+// Names without the extension, which the list shows on the right.
+const NOTE_FORMAT_LABELS: Record<string, string> = {
+  "notes.markdown": "TransferFormatMarkdown",
+  "notes.mnemo": "TransferFormatArchive",
+}
+
+const NOTE_FORMAT_CAPTIONS: Record<string, string> = {
+  "notes.markdown": "TransferFormatCaptionMarkdown",
+  "notes.mnemo": "TransferFormatCaptionMnemo",
+}
+
+export function NoteTransferOverlay() {
+  const target = useNoteTransfer((state) => state.target)
+  const close = useNoteTransfer((state) => state.close)
+
+  if (!target) return null
+  return <NoteTransfer target={target} onClose={close} />
+}
+
+function NoteTransfer({ target, onClose }: { target: NoteTransferTarget; onClose: () => void }) {
+  const t = useT()
+  const nt = (key: string, params?: Record<string, string | number>) => t("Notes", key, params)
+  const common = (key: string, params?: Record<string, string | number>) => t("Common", key, params)
+
+  const client = useQueryClient()
+  const formats = useNoteTransferFormatsQuery(true)
+  const formatList = useMemo(() => formats.data ?? [], [formats.data])
+
+  const [direction, setDirection] = useState<TransferDirection>(target.direction === "export" ? "export" : "import")
+  const { conflict, setConflict, onEdit } = useConflictChoice()
+  const [busy, setBusy] = useState(false)
+  const [walking, setWalking] = useState(false)
+  const [reading, setReading] = useState(false)
+
+  const scope = target.scope
+  const noteCount = scope?.noteIds.length ?? 0
+  const folderIds = scope?.folderIds ?? []
+  const hasFolders = folderIds.length > 0
+  const destination = target.destination ?? null
+  const available = useMemo(() => exportFormats(formatList, noteCount, hasFolders), [formatList, noteCount, hasFolders])
+
+  const [exportFormat, setExportFormat] = useExportFormat(available)
+
+  useFormatsErrorToast(formats)
+
+  const context = target.context ?? "notes"
+  const imports = useLibraryImport({ context, t, onEdit })
+  const notes = useNotesQuery()
+  const folders = useNoteFoldersQuery()
+  const titleTaken = markdownCollisions(
+    imports.queues.notes.queue as QueuedFile[],
+    notes.data ?? [],
+    folders.data ?? [],
+    destination?.folderId ?? null,
+  )
+  const conflicts = importConflicts(imports, titleTaken)
+  const collisions = conflicts.count
+  const policy = collisions > 0 ? conflict : "KeepBoth"
+  useResetConflict(collisions, setConflict)
+  const replacing = policy === "Replace"
+  const locked = busy || walking
+  const accepts = (name: string) => importsAny(name, context)
+
+  const vaultImages = useRef(new Map<string, File>())
+  // Kept so only the images a note names are uploaded.
+  const vaultNotes = useRef(new Map<string, File>())
+  const addWalked = (walk: (images: PickedFile[]) => Promise<PickedFile[]>) => {
+    setWalking(true)
+    const hint = window.setTimeout(() => setReading(true), 300)
+    const images: PickedFile[] = []
+    const add = (picked: PickedFile[]) => {
+      addVaultImages(vaultImages.current, images)
+      for (const { file, path } of picked) vaultNotes.current.set(`${path}/${file.name}`, file)
+      imports.add(picked)
+    }
+    void walk(images).then(add).finally(() => {
+      window.clearTimeout(hint)
+      setWalking(false)
+      setReading(false)
+    })
+  }
+  const dropCount = useFileDropCount(direction === "import", locked, (data) => {
+    // The entries are only handed out while the drop event is live.
+    const roots = dropRoots(data)
+    addWalked((images) => walkDrop(roots, accepts, images))
+  })
+
+  useDroppedFiles(target.dropped, true, (roots) => addWalked((images) => walkDrop(roots, accepts, images)))
+
+  const itemPhrase = useItemPhrase("Notes")
+  const ready = imports.rows.filter((row) => row.status === "ready").length
+
+  const doImport = async () => {
+    if (busy) return
+    setBusy(true)
+    const targetFolderId = destination?.folderId ?? null
+    const folderNotes = imports.queues.notes.queue.flatMap((row) =>
+      row.status === "ready" && row.path
+        ? [{ path: row.path, file: vaultNotes.current.get(`${row.path}/${row.name}`) }]
+        : [],
+    )
+    // Staged once and shared by every batch.
+    let staging: Promise<Record<string, string>> | undefined
+    const outcomes = await imports.importAll({
+      policy,
+      folderId: targetFolderId,
+      runNotes: async (rows: SinkRow[]) => {
+        const paths = rows.flatMap((row) => (row.path ? [[row.uploadId!, row.path] as const] : []))
+        staging ??= stageVaultImages(vaultImages.current, folderNotes, uploadNoteImage)
+        const images = await staging
+        return runNoteImport({
+          uploadIds: rows.map((row) => row.uploadId!),
+          conflictPolicy: policy,
+          targetFolderId,
+          folderPaths: paths.length > 0 ? Object.fromEntries(paths) : undefined,
+          images: Object.keys(images).length > 0 ? images : undefined,
+        })
+      },
+    })
+    if (staging) void staging.then((images) => Object.keys(images).forEach((id) => void discardNoteUpload(id)))
+    await refreshAfterImport(client, outcomes)
+    setBusy(false)
+    const { told, open } = announceLibraryImport(t, outcomes)
+    if (!told) return
+    onClose()
+    if (open) navigate("notes", open)
+  }
+
+  const runExport = useExportRun(setBusy, onClose)
+  const selectedExtension = available.find((format) => format.formatId === exportFormat)?.extensions[0] ?? ""
+  const named = scope ? (hasFolders ? folderIds.length === 1 : scope.noteIds.length === 1) : false
+
+  const doExport = async () => {
+    if (!exportFormat || !scope || scope.noteIds.length === 0 || busy) return
+
+    const name = named ? (scope.fileName ?? scope.label) : null
+    await runExport({ name, fallback: "notes", extension: selectedExtension }, (request) =>
+      runNoteExport({ formatId: exportFormat, noteIds: scope.noteIds, folderIds }, request, () =>
+        toast.warning(common("ExportUnsaved")),
+      ),
+    )
+  }
+
+  const importing = direction === "import"
+  const emptyScope = !scope || scope.noteIds.length === 0
+  const replaceNote = replacing && !imports.progress ? replaceWarning(t, conflicts.discards > 0, titleTaken.size > 0) : null
+  const confirmEnabled = importing ? ready > 0 && !imports.uploading && !busy && !walking : !emptyScope && exportFormat !== null && !busy
+
+  const confirm = () => void (importing ? doImport() : doExport())
+
+  const confirmLabel = !importing
+    ? common("TransferExportTab")
+    : imports.rowProgress
+      ? t("NotesEditor", "DatabaseCsvImporting", { done: imports.rowProgress.done, total: imports.rowProgress.total })
+      : imports.progress
+        ? importingLabel(t, imports.progress)
+        : replacing
+          ? replaceLabel(t, collisions, ready - conflicts.rows)
+          : ready === 0
+            ? nt("Import")
+            : common("TransferImportButtonFormat", { 0: tPlural(t, "Common", "ImportFiles", ready) })
+
+  const picker = useImportPicker({
+    extensions: acceptedExtensions(context),
+    onAdd: imports.add,
+    onPickFolder: (files) => addWalked((images) => Promise.resolve(pickedFolder(files, accepts, images))),
+  })
+  const options = available.map((format) => ({
+    formatId: format.formatId,
+    label: NOTE_FORMAT_LABELS[format.formatId] ? common(NOTE_FORMAT_LABELS[format.formatId]) : format.displayName,
+    caption: NOTE_FORMAT_CAPTIONS[format.formatId] ? common(NOTE_FORMAT_CAPTIONS[format.formatId]) : "",
+    extension: format.extensions[0] ?? "",
+  }))
+  const contents = scope ? (named ? scope.label : itemPhrase(scope.noteIds.length)) : ""
+
+  return (
+    <TransferShell
+      direction={direction}
+      both={target.direction === "both"}
+      onDirection={setDirection}
+      subtitle={importing && destination ? common("TransferToFormat", { 0: destination.label }) : undefined}
+      busy={busy}
+      confirmLabel={confirmLabel}
+      confirmEnabled={confirmEnabled}
+      confirmClassName={importing && replacing ? REPLACE_BUTTON_CLASS : undefined}
+      leading={
+        importing ? (
+          <AddButton disabled={locked} folders onFiles={picker.browse} onFolder={picker.browseFolder} />
+        ) : null
+      }
+      onConfirm={confirm}
+      onClose={onClose}
+    >
+      {importing ? (
+        <>
+          {picker.inputs}
+          <ImportList
+            imports={imports}
+            locked={locked}
+            dropCount={dropCount}
+            reading={reading}
+            folders
+            marked={(row) =>
+              conflicts.inLibrary.has(row.key)
+                ? common("TransferInYourLibrary")
+                : conflicts.titleTaken.has(row.key)
+                  ? common("TransferAlreadyExists")
+                  : null
+            }
+            onBrowse={picker.browse}
+            conflict={
+              collisions > 0 && !imports.progress ? (
+                <ConflictRow policy={policy} onPolicy={setConflict} disabled={busy} note={replaceNote} />
+              ) : null
+            }
+          />
+        </>
+      ) : emptyScope ? (
+        <p className="py-6 text-center text-body-extra-small text-text-tertiary">{nt("ExportNoNotesMessage")}</p>
+      ) : (
+        <ExportFormatList
+          groupLabel={common("TransferFormatGroupLabel")}
+          contents={contents}
+          formats={options}
+          selected={exportFormat}
+          busy={busy}
+          unavailable={nt("ExportFormatUnavailableMessage")}
+          onSelect={setExportFormat}
+        />
+      )}
+    </TransferShell>
+  )
+}

@@ -1,0 +1,30 @@
+/* A straight underline since colour and wash already show the tone. */
+
+.proof-mark {
+  border-radius: 2px;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.proof-mark[data-tone='error'] {
+  color: var(--proof-error);
+  background-color: var(--proof-error-wash);
+  text-decoration-color: var(--proof-error);
+}
+.proof-mark[data-tone='unknown'] {
+  color: var(--proof-unknown);
+  background-color: var(--proof-unknown-wash);
+  text-decoration-color: var(--proof-unknown);
+}
+
+/* The title is painted as highlights because it holds no markup. */
+::highlight(mnemo-title-proof-error) {
+  color: var(--proof-error);
+  background-color: var(--proof-error-wash);
+  text-decoration: underline 1px var(--proof-error);
+}
+::highlight(mnemo-title-proof-unknown) {
+  color: var(--proof-unknown);
+  background-color: var(--proof-unknown-wash);
+  text-decoration: underline 1px var(--proof-unknown);
+}

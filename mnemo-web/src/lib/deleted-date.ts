@@ -1,0 +1,37 @@
+const DAY = 24 * 60 * 60 * 1000
+
+function dayNumber(ms: number, timeZone: string | undefined): number {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(ms)
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  return Math.round(Date.UTC(pick("year"), pick("month") - 1, pick("day")) / DAY)
+}
+
+function year(ms: number, timeZone: string | undefined): number {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" }).format(ms))
+}
+
+export function formatDeleted(value: string | Date, now: number, locale: string, timeZone?: string): string {
+  const ms = typeof value === "string" ? new Date(value).getTime() : value.getTime()
+  if (Number.isNaN(ms)) return ""
+
+  const ago = dayNumber(now, timeZone) - dayNumber(ms, timeZone)
+  if (ago <= 0) return `${relativeWord(0, locale)} ${clock(ms, locale, timeZone)}`
+  if (ago === 1) return relativeWord(-1, locale)
+
+  const sameYear = year(ms, timeZone) === year(now, timeZone)
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    year: sameYear ? undefined : "numeric",
+  }).format(ms)
+}
+
+function relativeWord(days: 0 | -1, locale: string): string {
+  const word = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")
+  return word.charAt(0).toLocaleUpperCase(locale) + word.slice(1)
+}
+
+function clock(ms: number, locale: string, timeZone: string | undefined): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, timeStyle: "short" }).format(ms)
+}

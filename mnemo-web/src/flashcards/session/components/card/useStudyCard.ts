@@ -1,0 +1,107 @@
+import { useEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type RefObject } from "react"
+
+import type { CardDto } from "@/api/types"
+import { useSettingValue } from "@/settings/store"
+
+import { useElementSize } from "@/flashcards/occlusion/hooks"
+import { forSide } from "@/flashcards/session/components/attachment-side"
+import { isCardActionClick } from "@/flashcards/session/components/card-click"
+import { answerText, promptSize, promptText, type PromptSize } from "@/flashcards/study"
+
+export interface TestInput {
+  answer: string
+  onAnswerChange: (text: string) => void
+}
+
+export interface StudyCardProps {
+  card: CardDto
+  revealed: boolean
+  canUndo: boolean
+  onReveal: () => void
+  onEdit: () => void
+  onFlag: () => void
+  onUndo: () => void
+  test?: TestInput
+}
+
+/** Width in px below which the card goes narrow. */
+const NARROW_WIDTH = 600
+
+/** Scale is the Markdown font size over the 16px base. */
+export function useCardScale(): CSSProperties {
+  const size = useSettingValue("Markdown.FontSize", "16px")
+  const px = parseFloat(size)
+  return { "--card-k": Number.isFinite(px) && px > 0 ? px / 16 : 1 } as CSSProperties
+}
+
+function useNarrow(ref: RefObject<HTMLElement | null>): boolean {
+  const width = useElementSize(ref).w
+  return width > 0 && width < NARROW_WIDTH
+}
+
+interface CardParts {
+  size: PromptSize
+  prompt: string
+  filled: boolean
+  /** For a filled cloze card this is only the extra. */
+  answer: string[]
+  frontImage: boolean
+  backImage: boolean
+}
+
+function useCardParts(card: CardDto, revealed: boolean, test: boolean): CardParts {
+  return useMemo(() => {
+    const frontImage = forSide(card.attachments, "front").length > 0
+    const backImage = forSide(card.attachments, "back").length > 0
+    const masked = promptText(card)
+    const size = promptSize(masked, frontImage)
+    const paragraphs = answerText(card)
+      .split(/\n{2,}/)
+      .filter((p) => p.trim() !== "")
+    const fills = card.type === "cloze" && !test
+    const filled = fills && revealed && paragraphs.length > 0
+    return {
+      size,
+      prompt: filled ? paragraphs[0] : masked,
+      filled,
+      answer: fills ? paragraphs.slice(1) : paragraphs,
+      frontImage,
+      backImage,
+    }
+  }, [card, revealed, test])
+}
+
+export function prefersReducedMotion(): boolean {
+  const mode = document.documentElement.getAttribute("data-motion")
+  if (mode === "reduced") return true
+  if (mode === "full") return false
+  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
+function useRevealScroll(ref: RefObject<HTMLElement | null>, revealed: boolean): void {
+  useEffect(() => {
+    const element = ref.current
+    if (!revealed || !element || typeof element.scrollIntoView !== "function") return
+    element.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" })
+  }, [ref, revealed])
+}
+
+export function useStudyCard(props: StudyCardProps) {
+  const { card, revealed, test, onReveal } = props
+  const root = useRef<HTMLDivElement | null>(null)
+  const answerRef = useRef<HTMLDivElement | null>(null)
+  const narrow = useNarrow(root)
+  const scale = useCardScale()
+  const parts = useCardParts(card, revealed, test !== undefined)
+  useRevealScroll(answerRef, revealed)
+
+  // Test cards never reveal on click. A stray click would show the answer.
+  const reveal = (event: MouseEvent<HTMLElement>) => {
+    if (test || isCardActionClick(event)) return
+    if (window.getSelection()?.toString()) return
+    onReveal()
+  }
+
+  return { root, answerRef, narrow, scale, parts, reveal }
+}
+

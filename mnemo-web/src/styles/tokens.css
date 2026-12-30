@@ -1,0 +1,567 @@
+/* Colours are oklch so one lightness step is even at every hue. */
+
+/* Self-hosted because the webview is offline. */
+
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-latin-normal.woff2") format("woff2-variations"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Inter"; font-style: italic; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-latin-italic.woff2") format("woff2-variations"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-latin-ext-normal.woff2") format("woff2-variations"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Inter"; font-style: italic; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-latin-ext-italic.woff2") format("woff2-variations"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-greek-normal.woff2") format("woff2-variations"); unicode-range: U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF; }
+@font-face { font-family: "Inter"; font-style: italic; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-greek-italic.woff2") format("woff2-variations"); unicode-range: U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF; }
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-cyrillic-normal.woff2") format("woff2-variations"); unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+@font-face { font-family: "Inter"; font-style: italic; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-cyrillic-italic.woff2") format("woff2-variations"); unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+
+/* Inter has no monospace so the mono face stays Geist Mono. */
+@font-face { font-family: "Geist Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("/fonts/GeistMono-Regular.ttf") format("truetype"); }
+@font-face { font-family: "STIX Two Math"; font-weight: 400; font-style: normal; font-display: swap; src: url("/fonts/STIXTwoMath-Regular.ttf") format("truetype"); }
+
+:root {
+  --font-sans: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", monospace;
+  --font-math: "STIX Two Math", "Cambria Math", serif;
+
+  /* Matches Tailwind steps since the design uses rounded-* class names. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pop: 8px;
+  --radius-dialog: 10px;
+  --radius-pill: 999px;
+
+  --font-size-heading-1: 32px;
+  --font-size-heading-2: 28px;
+  --font-size-heading-3: 24px;
+  --font-size-heading-4: 20px;
+  --font-size-heading-5: 18px;
+  --font-size-heading-6: 16px;
+  --font-size-body-large: 18px;
+  --font-size-body-medium: 16px;
+  --font-size-body-small: 14px;
+  --font-size-body-extra-small: 12.5px;
+  --font-size-stat-hero: 36px;
+  --font-size-caption: 11px;
+  --font-size-body-caption: 11px;
+  --font-size-caption-button: 10px;
+  --font-size-tooltip: 12px;
+  --font-size-micro: 9px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  --icon-size-sm: 16px;
+  --icon-size-md: 20px;
+  --icon-size-lg: 24px;
+  --icon-size-xl: 32px;
+
+  --page-padding: 24px 40px;
+  --pane-padding: 20px;
+  --card-padding: 16px;
+  --list-row-padding: 10px 12px;
+
+  /* The brand row matches the topbar so the two share a baseline. */
+  --topbar-h: 40px;
+  --sidebar-w: 248px;
+
+  --neutral-hue: 260;
+  --neutral-chroma: 0;
+
+  /* Fixed across themes since these are identity rather than chrome. */
+  --profile-clay: oklch(0.85 0.075 45);
+  --profile-clay-ink: oklch(0.36 0.09 40);
+  --profile-sand: oklch(0.88 0.075 85);
+  --profile-sand-ink: oklch(0.36 0.07 75);
+  --profile-moss: oklch(0.85 0.07 150);
+  --profile-moss-ink: oklch(0.34 0.07 155);
+  --profile-sky: oklch(0.85 0.06 235);
+  --profile-sky-ink: oklch(0.35 0.08 245);
+  --profile-iris: oklch(0.85 0.07 300);
+  --profile-iris-ink: oklch(0.36 0.09 300);
+}
+
+/* Images are content so these hold in both themes. */
+:root {
+  --paper: oklch(1 0 0);
+  --paper-fg: oklch(0.99 0 0);
+  --paper-ink: oklch(0.23 0 0);
+  --mask: color-mix(in oklab, var(--accent-paper) 72%, var(--paper));
+  --mask-edge: var(--accent-paper);
+  --accent-paper: oklch(0.58 0.17 253);
+  --accent-paper-asked: oklch(0.53 0.17 253);
+  --media-glass: oklch(0.18 0 0 / 0.62);
+  --media-glass-ring: oklch(1 0 0 / 0.55);
+  --media-glass-fg: oklch(1 0 0 / 0.92);
+  --media-handle-edge: 0 0 0 1px oklch(0 0 0 / 0.3), 0 1px 4px oklch(0 0 0 / 0.25);
+}
+
+/* Reduced motion changes --motion-scale rather than every transition. */
+:root {
+  --motion-scale: 1;
+
+  --duration-instant: calc(80ms * var(--motion-scale));
+  --duration-fast: calc(120ms * var(--motion-scale));
+  --duration-normal: calc(180ms * var(--motion-scale));
+  --duration-slow: calc(200ms * var(--motion-scale));
+  --duration-menu: calc(140ms * var(--motion-scale));
+  --duration-dialog: calc(200ms * var(--motion-scale));
+
+  --duration-reveal: var(--duration-fast);
+  --duration-conceal: calc(220ms * var(--motion-scale));
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-emphasis: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --duration-chip: calc(360ms * var(--motion-scale));
+  --duration-tray: calc(340ms * var(--motion-scale));
+  --duration-dock: calc(420ms * var(--motion-scale));
+  --duration-shelf: calc(300ms * var(--motion-scale));
+  --duration-lift: calc(260ms * var(--motion-scale));
+  --ease-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --ease-settle: cubic-bezier(0.2, 0.9, 0.25, 1);
+
+  --duration-press: calc(160ms * var(--motion-scale));
+  --duration-panel: calc(280ms * var(--motion-scale));
+  --duration-segment: calc(300ms * var(--motion-scale));
+  --duration-switch: calc(220ms * var(--motion-scale));
+  --ease-segment: cubic-bezier(0.3, 1.25, 0.5, 1);
+  --ease-switch: cubic-bezier(0.3, 1.3, 0.5, 1);
+
+  --duration-card: calc(320ms * var(--motion-scale));
+  --duration-turn: calc(240ms * var(--motion-scale));
+
+  --duration-petal: calc(140ms * var(--motion-scale));
+  --duration-subring-fade: calc(180ms * var(--motion-scale));
+  --duration-subring: calc(300ms * var(--motion-scale));
+  --stagger-subring: calc(16ms * var(--motion-scale));
+
+  --travel-pop: 6px;
+  --travel-toast: 14px;
+}
+
+/* Zero duration rather than animation none so animationend still fires. */
+:root[data-motion="reduced"] {
+  --motion-scale: 0;
+  --travel-pop: 0px;
+  --travel-toast: 0px;
+}
+
+/* A plain prefers-reduced-motion block would beat an explicit choice. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --motion-scale: 0;
+    --travel-pop: 0px;
+    --travel-toast: 0px;
+  }
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --tag-wash-l: 0.62;
+  --tag-wash-c: 0.14;
+  --tag-wash-a: 0.16;
+  --tag-ink-l: 0.42;
+  --tag-ink-c: 0.13;
+  --tag-swatch-l: 0.68;
+  --tag-swatch-c: 0.15;
+
+  --frame: oklch(0.975 0 0);
+  --frame-hover: oklch(0.25 0 0 / 0.055);
+  --frame-active: oklch(0.25 0 0 / 0.09);
+
+  --canvas: oklch(1 0 0);
+  --canvas-sunken: oklch(0.25 0 0 / 0.045);
+  --surface-float: oklch(1 0 0);
+
+  --solid: oklch(0.24 0 0);
+  --solid-hover: oklch(0.24 0 0 / 0.88);
+  --solid-fg: oklch(0.99 0 0);
+
+  --line: oklch(0.25 0 0 / 0.1);
+  /* Database table rules. Fainter than other lines to make a table read as part of the page. */
+  --line-grid: oklch(0.25 0 0 / 0.082);
+  --line-soft: oklch(0.25 0 0 / 0.06);
+
+  --ink: oklch(0.24 0 0);
+  --ink-2: oklch(0.41 0 0);
+  --ink-3: oklch(0.52 0 0);
+  --ink-icon: oklch(0.52 0 0);
+  --ink-4: oklch(0.73 0 0);
+
+  /* Other accent presets live in accents.css. */
+  --accent: oklch(0.58 0.17 253);
+  --accent-hover: oklch(0.53 0.17 253);
+  --accent-ink: oklch(0.5 0.16 253);
+  --accent-wash: oklch(0.955 0.027 253);
+  --accent-fg: oklch(0.99 0.005 253);
+
+  --well: var(--frame);
+
+  --tone-blue: oklch(0.58 0.16 253);
+  --tone-blue-wash: oklch(0.925 0.04 253);
+  --tone-green: oklch(0.6 0.13 152);
+  --tone-amber: oklch(0.68 0.14 72);
+  --tone-amber-wash: oklch(0.935 0.06 82);
+  --callout-warn: color-mix(in oklab, var(--tone-amber-wash) 65%, transparent);
+  --due: oklch(0.52 0.17 38);
+
+  --avatar-fg: oklch(0.36 0.08 40);
+
+  --scrim: oklch(0.2 0 0 / 0.3);
+
+  /* Drawn over pictures so these hold in both themes. */
+  --media-scrim: oklch(0 0 0 / 0.45);
+  --media-scrim-hover: oklch(0 0 0 / 0.65);
+  --on-media: oklch(1 0 0);
+  --on-media-dim: oklch(1 0 0 / 0.85);
+  --on-media-track: oklch(1 0 0 / 0.25);
+
+  /* The alpha lets highlights and code keep their own fill. */
+  --sel-text: color-mix(in srgb, var(--accent) 20%, transparent);
+  --sel-block: color-mix(in srgb, var(--accent) 10%, transparent);
+  --sel-lasso: color-mix(in srgb, var(--accent) 7%, transparent);
+  --sel-lasso-line: color-mix(in srgb, var(--accent) 42%, transparent);
+
+  /* A separate hue from --sel-* so a search hit does not read as a selection. */
+  --find-match: oklch(0.88 0.15 85 / 0.42);
+  --find-match-current: oklch(0.8 0.15 72);
+  --find-match-current-ink: oklch(0.22 0.02 60);
+
+  --proof-error: oklch(0.54 0.2 28);
+  --proof-error-wash: oklch(0.93 0.05 28 / 0.55);
+  --proof-unknown: oklch(0.58 0.13 75);
+  --proof-unknown-wash: oklch(0.93 0.06 80 / 0.55);
+
+  --danger: oklch(0.58 0.17 28);
+  --danger-wash: oklch(0.955 0.03 28);
+  --danger-ink: oklch(0.52 0.19 28);
+  --danger-solid: oklch(0.56 0.19 28);
+  --danger-solid-hover: oklch(0.51 0.19 28);
+  --danger-solid-fg: oklch(0.99 0 0);
+  --caption-close: oklch(0.55 0.2 27);
+  --caption-close-fg: oklch(0.99 0 0);
+
+  --ok: oklch(0.6 0.13 152);
+  --ok-hover: oklch(0.55 0.13 152);
+  --ok-fg: oklch(0.99 0.02 152);
+  --ok-ink: oklch(0.5 0.12 152);
+  --ok-wash: oklch(0.95 0.035 152);
+
+  /* Hard-coding these inline would break dark mode. */
+  --hl-l: 0.925;
+  --hl-c: 0.085;
+  --hl-fg: var(--ink);
+
+  --tag-bg-l: 0.945;
+  --tag-bg-c: 0.04;
+  --tag-fg-l: 0.44;
+  --tag-fg-c: 0.11;
+
+  --figure-l: 0.88;
+  --figure-c: 0.07;
+
+  --cell-l: 0.972;
+  --cell-c: 0.026;
+  --cell-head: oklch(0.972 var(--neutral-chroma) var(--neutral-hue));
+
+  /* The PDF export reads these light values so keep them as plain oklch. */
+  --text-color-swatch-1: oklch(0.5 0 0);
+  --text-color-swatch-2: oklch(0.53 0.15 300);
+  --text-color-swatch-3: oklch(0.53 0.15 258);
+  --text-color-swatch-4: oklch(0.53 0.15 345);
+  --text-color-swatch-5: oklch(0.53 0.15 22);
+  --text-color-swatch-6: oklch(0.53 0.15 148);
+  --text-color-swatch-7: oklch(0.55 0.111 85);
+  --text-color-swatch-8: oklch(0.56 0.16 45);
+  --text-color-swatch-9: oklch(0.53 0.108 232);
+  --text-color-swatch-10: oklch(0.53 0.094 182);
+  --color-swatch-1: oklch(0.945 0 0);
+  --color-swatch-2: oklch(0.945 0.03 300);
+  --color-swatch-3: oklch(0.945 0.026 258);
+  --color-swatch-4: oklch(0.945 0.034 345);
+  --color-swatch-5: oklch(0.945 0.026 22);
+  --color-swatch-6: oklch(0.945 0.04 148);
+  --color-swatch-7: oklch(0.955 0.061 92);
+  --color-swatch-8: oklch(0.945 0.032 58);
+  --color-swatch-9: oklch(0.945 0.032 232);
+  --color-swatch-10: oklch(0.945 0.04 182);
+
+  --code-key: oklch(0.5 0.125 305);
+  --code-str: oklch(0.47 0.1 148);
+  --code-num: oklch(0.5 0.1 72);
+  --code-fn: oklch(0.49 0.11 258);
+  --code-com: var(--ink-3);
+  --code-punc: var(--ink-3);
+
+  /* Fixed so a blue accent never makes due read as new. */
+  --state-new: oklch(0.56 0.12 250);
+  --state-learn: oklch(0.6 0.11 75);
+  --state-due: var(--due);
+  --state-new-wash: oklch(0.94 0.03 250);
+  --state-learn-wash: oklch(0.94 0.04 75);
+  --state-due-wash: oklch(0.94 0.035 40);
+
+  /* Yellow and sky are left out since a yellow line vanishes on white and sky is too close to blue. */
+  --branch-1: oklch(0.54 0.135 22);
+  --branch-2: oklch(0.6 0.15 52);
+  --branch-3: oklch(0.54 0.135 148);
+  --branch-4: oklch(0.54 0.095 182);
+  --branch-5: oklch(0.54 0.135 258);
+  --branch-6: oklch(0.54 0.135 300);
+  --branch-7: oklch(0.54 0.135 345);
+  --branch-8: oklch(0.52 0 0);
+
+  --branch-1-wash: var(--color-swatch-5);
+  --branch-2-wash: var(--color-swatch-8);
+  --branch-3-wash: var(--color-swatch-6);
+  --branch-4-wash: var(--color-swatch-10);
+  --branch-5-wash: var(--color-swatch-3);
+  --branch-6-wash: var(--color-swatch-2);
+  --branch-7-wash: var(--color-swatch-4);
+  --branch-8-wash: var(--color-swatch-1);
+
+  --diff-add-bg: oklch(0.955 0.04 152);
+  --diff-add-fg: oklch(0.42 0.1 152);
+  --diff-del-bg: oklch(0.958 0.03 25);
+  --diff-del-fg: oklch(0.5 0.12 25);
+
+  --tooltip-surface: oklch(0.235 0 0);
+  --tooltip-ink: oklch(0.985 0 0);
+  --tooltip-key: oklch(1 0 0 / 0.12);
+  --tooltip-key-ink: oklch(1 0 0 / 0.72);
+
+  /* The crop frame is on the picture. Its lines stay white in both themes. */
+  --crop-stage: oklch(0.52 0 0);
+  --crop-empty: var(--canvas-sunken);
+  --crop-dim: oklch(0 0 0 / 0.45);
+  --crop-line: oklch(1 0 0 / 0.95);
+  --crop-grid: oklch(1 0 0 / 0.4);
+  --crop-handle-edge: oklch(0 0 0 / 0.6);
+
+  /* 0 to 1. The side peek panel writes its own value over this default. */
+  --peek-surface-alpha: 1;
+
+  --e-canvas:
+    0 0 0 1px oklch(0.2 0 0 / 0.08),
+    0 4px 14px oklch(0.2 0 0 / 0.08),
+    0 18px 44px oklch(0.2 0 0 / 0.12);
+  --e-pop:
+    0 0 0 1px oklch(0 0 0 / 0.08),
+    0 8px 24px oklch(0.2 0 0 / 0.14);
+  --e-float: var(--e-pop);
+  --e-lift:
+    0 0 0 1px oklch(0.2 0 0 / 0.08),
+    0 2px 4px oklch(0.2 0 0 / 0.06),
+    0 28px 56px -14px oklch(0.2 0 0 / 0.34);
+  --e-chip:
+    0 1px 2px oklch(0.2 0 0 / 0.12),
+    0 4px 10px -4px oklch(0.2 0 0 / 0.22);
+  --e-raised:
+    0 0 0 1px oklch(0.2 0 0 / 0.08),
+    0 1px 2px oklch(0.2 0 0 / 0.06);
+  --e-handle:
+    0 0 0 0.5px oklch(0.2 0 0 / 0.08),
+    0 1px 2px oklch(0.2 0 0 / 0.18);
+  /* Cover swatches are a fixed gradient so these do not follow the theme. */
+  --swatch-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.08);
+  --swatch-shadow-selected:
+    inset 0 0 0 1px oklch(0 0 0 / 0.08),
+    0 0 0 2px var(--canvas),
+    0 0 0 4px var(--solid);
+  --swatch-check: oklch(1 0 0);
+  --swatch-check-shadow: drop-shadow(0 1px 2px oklch(0 0 0 / 0.35));
+  /* A filter because a box shadow would outline each wedge. */
+  --ring-shadow:
+    drop-shadow(0 0 0.6px oklch(0.2 0 0 / 0.3))
+    drop-shadow(0 18px 36px oklch(0.2 0 0 / 0.12));
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --tag-ink-l: 0.78;
+  --tag-ink-c: 0.12;
+  --tag-swatch-l: 0.66;
+  --tag-swatch-c: 0.14;
+
+  --frame: oklch(0.2351 0 0);
+  --frame-hover: oklch(1 0 0 / 0.055);
+  --frame-active: oklch(1 0 0 / 0.095);
+
+  --canvas: oklch(0.209 0 0);
+  --canvas-sunken: oklch(1 0 0 / 0.045);
+  --surface-float: oklch(0.27 0 0);
+
+  --solid: oklch(0.94 0 0);
+  --solid-hover: oklch(0.94 0 0 / 0.88);
+  --solid-fg: oklch(0.2 0 0);
+
+  --line: oklch(1 0 0 / 0.095);
+  --line-grid: oklch(1 0 0 / 0.078);
+  --line-soft: oklch(1 0 0 / 0.06);
+
+  --ink: oklch(0.94 0 0);
+  --ink-2: oklch(0.78 0 0);
+  --ink-3: oklch(0.66 0 0);
+  --ink-icon: oklch(0.66 0 0);
+  --ink-4: oklch(0.44 0 0);
+
+  --accent: oklch(0.66 0.15 253);
+  --accent-hover: oklch(0.71 0.15 253);
+  --accent-ink: oklch(0.76 0.13 253);
+  --accent-wash: oklch(0.3 0.067 253);
+  --accent-fg: oklch(0.18 0.03 253);
+
+  --well: oklch(0.205 0 0);
+
+  --tone-blue: oklch(0.7 0.14 253);
+  --tone-blue-wash: oklch(0.36 0.07 253);
+  --tone-green: oklch(0.7 0.13 152);
+  --tone-amber: oklch(0.78 0.13 78);
+  --tone-amber-wash: oklch(0.38 0.055 80);
+  --callout-warn: color-mix(in oklab, var(--tone-amber-wash) 38%, transparent);
+  --due: oklch(0.72 0.15 45);
+
+  --avatar-fg: oklch(0.95 0.03 60);
+
+  --scrim: oklch(0 0 0 / 0.5);
+
+  --sel-text: color-mix(in srgb, var(--accent) 28%, transparent);
+  --sel-block: color-mix(in srgb, var(--accent) 17%, transparent);
+  --sel-lasso: color-mix(in srgb, var(--accent) 10%, transparent);
+  --sel-lasso-line: color-mix(in srgb, var(--accent) 50%, transparent);
+
+  --find-match: oklch(0.62 0.12 85 / 0.32);
+  --find-match-current: oklch(0.74 0.14 70);
+  --find-match-current-ink: oklch(0.2 0.02 60);
+
+  --proof-error: oklch(0.7 0.17 28);
+  --proof-error-wash: oklch(0.45 0.11 28 / 0.35);
+  --proof-unknown: oklch(0.76 0.13 80);
+  --proof-unknown-wash: oklch(0.5 0.1 80 / 0.32);
+
+  --danger: oklch(0.72 0.15 28);
+  --danger-wash: oklch(0.3 0.06 28);
+  --danger-ink: var(--danger);
+  --danger-solid: oklch(0.56 0.17 28);
+  --danger-solid-hover: oklch(0.52 0.17 28);
+  --danger-solid-fg: oklch(0.99 0 0);
+  --caption-close: oklch(0.55 0.2 27);
+  --caption-close-fg: oklch(0.99 0 0);
+
+  --ok: oklch(0.7 0.13 152);
+  --ok-hover: oklch(0.74 0.14 152);
+  --ok-fg: oklch(0.18 0.03 152);
+  --ok-ink: oklch(0.76 0.12 152);
+  --ok-wash: oklch(0.3 0.055 152);
+
+  --hl-l: 0.42;
+  --hl-c: 0.09;
+  --hl-fg: oklch(0.97 0 0);
+
+  --tag-bg-l: 0.315;
+  --tag-bg-c: 0.06;
+  --tag-fg-l: 0.85;
+  --tag-fg-c: 0.1;
+
+  --figure-l: 0.42;
+  --figure-c: 0.08;
+
+  --cell-l: 0.262;
+  --cell-c: 0.032;
+  --cell-head: oklch(0.243 0 0);
+
+  /* Yellow is lifted and kept low in chroma since dark high chroma yellow turns to mustard. */
+  --text-color-swatch-1: oklch(0.72 0 0);
+  --text-color-swatch-2: oklch(0.79 0.11 300);
+  --text-color-swatch-3: oklch(0.79 0.106 258);
+  --text-color-swatch-4: oklch(0.79 0.11 345);
+  --text-color-swatch-5: oklch(0.79 0.11 22);
+  --text-color-swatch-6: oklch(0.79 0.11 148);
+  --text-color-swatch-7: oklch(0.85 0.12 92);
+  --text-color-swatch-8: oklch(0.79 0.11 58);
+  --text-color-swatch-9: oklch(0.79 0.11 232);
+  --text-color-swatch-10: oklch(0.79 0.11 182);
+  --color-swatch-1: oklch(0.31 0 0);
+  --color-swatch-2: oklch(0.31 0.058 300);
+  --color-swatch-3: oklch(0.31 0.058 258);
+  --color-swatch-4: oklch(0.31 0.058 345);
+  --color-swatch-5: oklch(0.31 0.058 22);
+  --color-swatch-6: oklch(0.31 0.058 148);
+  --color-swatch-7: oklch(0.39 0.042 96);
+  --color-swatch-8: oklch(0.31 0.058 58);
+  --color-swatch-9: oklch(0.31 0.058 232);
+  --color-swatch-10: oklch(0.31 0.054 182);
+
+  --code-key: oklch(0.79 0.12 305);
+  --code-str: oklch(0.8 0.1 148);
+  --code-num: oklch(0.83 0.095 72);
+  --code-fn: oklch(0.8 0.1 258);
+
+  --state-new: oklch(0.72 0.12 250);
+  --state-learn: oklch(0.78 0.11 75);
+  --state-due: var(--due);
+  --state-new-wash: oklch(0.32 0.06 250);
+  --state-learn-wash: oklch(0.33 0.06 75);
+  --state-due-wash: oklch(0.32 0.07 40);
+
+  --branch-1: oklch(0.73 0.12 22);
+  --branch-2: oklch(0.76 0.13 52);
+  --branch-3: oklch(0.73 0.12 148);
+  --branch-4: oklch(0.73 0.12 182);
+  --branch-5: oklch(0.73 0.12 258);
+  --branch-6: oklch(0.73 0.12 300);
+  --branch-7: oklch(0.73 0.12 345);
+  --branch-8: oklch(0.7 0 0);
+
+  --branch-1-wash: var(--color-swatch-5);
+  --branch-2-wash: var(--color-swatch-8);
+  --branch-3-wash: var(--color-swatch-6);
+  --branch-4-wash: var(--color-swatch-10);
+  --branch-5-wash: var(--color-swatch-3);
+  --branch-6-wash: var(--color-swatch-2);
+  --branch-7-wash: var(--color-swatch-4);
+  --branch-8-wash: var(--color-swatch-1);
+
+  --diff-add-bg: oklch(0.3 0.055 152);
+  --diff-add-fg: oklch(0.86 0.1 152);
+  --diff-del-bg: oklch(0.31 0.055 25);
+  --diff-del-fg: oklch(0.85 0.1 25);
+
+  --tooltip-surface: oklch(0.305 0 0);
+
+  --crop-stage: var(--canvas);
+  --crop-empty: var(--crop-stage);
+  --crop-dim: oklch(0 0 0 / 0.6);
+
+  --e-canvas:
+    0 0 0 1px oklch(1 0 0 / 0.09),
+    0 4px 14px oklch(0 0 0 / 0.3),
+    0 18px 44px oklch(0 0 0 / 0.42);
+  --e-pop:
+    0 0 0 1px oklch(1 0 0 / 0.08),
+    0 8px 24px oklch(0 0 0 / 0.45);
+  --e-float: var(--e-pop);
+  --e-lift:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 0 0 1px oklch(0 0 0 / 0.55),
+    0 30px 60px -12px oklch(0 0 0 / 0.75);
+  --e-chip:
+    0 1px 2px oklch(0 0 0 / 0.4),
+    0 4px 10px -4px oklch(0 0 0 / 0.5);
+  --e-raised:
+    0 0 0 1px oklch(1 0 0 / 0.09),
+    0 1px 2px oklch(0 0 0 / 0.3);
+  --e-handle:
+    0 0 0 0.5px oklch(0 0 0 / 0.5),
+    0 1px 2px oklch(0 0 0 / 0.5);
+  --ring-shadow:
+    drop-shadow(0 0 0.6px oklch(0 0 0 / 0.8))
+    drop-shadow(0 18px 36px oklch(0 0 0 / 0.45));
+}

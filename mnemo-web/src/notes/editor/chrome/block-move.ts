@@ -1,0 +1,174 @@
+// The moved node is not changed and keeps its sid. moveTo and childIndex are indexes after the block is removed.
+
+import { Fragment, type Node as PMNode } from 'prosemirror-model';
+import { Selection, type EditorState, type Transaction } from 'prosemirror-state';
+
+import { nestUnderTransaction } from '../commands/list-nesting';
+import { blockChildrenOf, containerBlockNames, createTwoColumn, lineOf } from '../blocks/shared';
+import { canBeSplitSource, holdsTwoColumn, insideTable, type SplitSide } from '../pipeline/resolve-block-split';
+import { childStart } from '../view/fragment-index';
+
+/** Dispatched through the view so the invariant and autosave path runs as for a typed edit. */
+export function moveBlockTransaction(
+  state: EditorState,
+  sourceIndex: number,
+  moveTo: number,
+): Transaction | null {
+  const doc = state.doc;
+  const count = doc.childCount;
+  if (sourceIndex < 0 || sourceIndex >= count) return null;
+  // moveTo indexes the count-1 slots left after removal.
+  if (moveTo < 0 || moveTo > count - 1) return null;
+  if (moveTo === sourceIndex) return null;
+
+  const from = childStart(doc.content, sourceIndex);
+  const node = doc.child(sourceIndex);
+  const to = from + node.nodeSize;
+
+  const tr = state.tr.delete(from, to);
+
+  // Read from the post-deletion document. moveTo then matches the resolver.
+  tr.insert(childStart(tr.doc.content, moveTo), node);
+
+  return tr;
+}
+
+export function moveBlockRunTransaction(
+  state: EditorState,
+  first: number,
+  last: number,
+  moveTo: number,
+): Transaction | null {
+  const doc = state.doc;
+  const length = last - first + 1;
+  if (first < 0 || last >= doc.childCount || length < 1) return null;
+  if (moveTo < 0 || moveTo > doc.childCount - length || moveTo === first) return null;
+
+  const from = childStart(doc.content, first);
+  const to = childStart(doc.content, last + 1);
+  const run = doc.content.cut(from, to);
+
+  const tr = state.tr.delete(from, to);
+  tr.insert(childStart(tr.doc.content, moveTo), run);
+  return tr;
+}
+
+export function nestListItemTransaction(
+  state: EditorState,
+  pos: number,
+  sid: string,
+  parentPos: number,
+  parentSid: string,
+): Transaction | null {
+  const node = draggedBlockAt(state.doc, pos, sid);
+  if (!node || !draggedBlockAt(state.doc, parentPos, parentSid)) return null;
+  return nestUnderTransaction(state, pos, node, parentPos);
+}
+
+/** A stale position never moves the wrong block. */
+function draggedBlockAt(doc: PMNode, pos: number, sid: string): PMNode | null {
+  if (pos < 0 || pos > doc.content.size) return null;
+  const node = doc.nodeAt(pos);
+  return node && String(node.attrs.sid ?? '') === sid ? node : null;
+}
+
+/** The column-repair invariant reseeds a cell this empties in the same undo step. */
+export function extractBlockTransaction(
+  state: EditorState,
+  pos: number,
+  sid: string,
+  insertIndex: number,
+): Transaction | null {
+  const doc = state.doc;
+  const node = draggedBlockAt(doc, pos, sid);
+  if (!node) return null;
+  if (doc.resolve(pos).depth === 0) return null;
+  if (insertIndex < 0 || insertIndex > doc.childCount) return null;
+
+  const tr = state.tr.delete(pos, pos + node.nodeSize);
+  tr.insert(childStart(tr.doc.content, insertIndex), node);
+
+  return tr;
+}
+
+/** The column-repair invariant reseeds a cell the block leaves empty in the same undo step. */
+export function moveBlockIntoCellTransaction(
+  state: EditorState,
+  pos: number,
+  sid: string,
+  cellPos: number,
+  cellSid: string,
+  childIndex: number,
+): Transaction | null {
+  const doc = state.doc;
+  const node = draggedBlockAt(doc, pos, sid);
+  if (!node) return null;
+  const end = pos + node.nodeSize;
+  if (cellPos >= pos && cellPos < end) return null;
+
+  const cell = doc.nodeAt(cellPos);
+  if (!cell || cell.type.name !== 'columnGroup' || String(cell.attrs.sid ?? '') !== cellSid) return null;
+
+  const $pos = doc.resolve(pos);
+  const ownCell = $pos.depth > 0 && $pos.before($pos.depth) === cellPos;
+  // The cell's line sits at node index 0, so its block-child index is one less.
+  if (ownCell && $pos.index($pos.depth) - 1 === childIndex) return null;
+
+  const tr = state.tr.delete(pos, end);
+  const at = tr.mapping.map(cellPos, -1);
+  const live = tr.doc.nodeAt(at);
+  if (!live || live.type.name !== 'columnGroup') return null;
+  const line = lineOf(live);
+  const children = blockChildrenOf(live);
+  if (!line || childIndex < 0 || childIndex > children.length) return null;
+  if (!live.canReplace(childIndex + 1, childIndex + 1, Fragment.from(node))) return null;
+
+  let insertPos = at + 1 + line.nodeSize;
+  for (let i = 0; i < childIndex; i++) insertPos += children[i].nodeSize;
+  tr.insert(insertPos, node);
+
+  return tr;
+}
+
+function caretPosIn(block: PMNode, pos: number): number {
+  let caret = pos + 1;
+  let found = false;
+  block.descendants((node, offset, parent) => {
+    if (found) return false;
+    if (node.type.name === 'line' && parent && !containerBlockNames.has(parent.type.name)) {
+      caret = pos + 1 + offset + 1;
+      found = true;
+    }
+    return !found;
+  });
+  return caret;
+}
+
+export function splitBlockIntoColumnsTransaction(
+  state: EditorState,
+  pos: number,
+  sid: string,
+  targetPos: number,
+  targetSid: string,
+  side: SplitSide,
+): Transaction | null {
+  const doc = state.doc;
+  const dragged = draggedBlockAt(doc, pos, sid);
+  const target = draggedBlockAt(doc, targetPos, targetSid);
+  if (!dragged || !target || doc.resolve(targetPos).depth !== 0) return null;
+  if (!canBeSplitSource(dragged.type.name) || insideTable(doc, pos)) return null;
+  if (containerBlockNames.has(target.type.name) || target.type.name === 'divider') return null;
+  if (holdsTwoColumn(dragged) || holdsTwoColumn(target)) return null;
+  if (pos >= targetPos && pos < targetPos + target.nodeSize) return null;
+
+  const tr = state.tr.delete(pos, pos + dragged.nodeSize);
+  const at = tr.mapping.map(targetPos, -1);
+  if (tr.doc.nodeAt(at) !== target) return null;
+  const lanes = side === 'left' ? { left: dragged, right: target } : { left: target, right: dragged };
+  tr.replaceWith(at, at + target.nodeSize, createTwoColumn(state.schema, lanes));
+
+  const layout = tr.doc.nodeAt(at)!;
+  const lineSize = layout.child(0).nodeSize;
+  const draggedPos = at + 1 + lineSize + (side === 'left' ? 0 : layout.child(1).nodeSize) + 1 + lineSize;
+  return tr.setSelection(Selection.near(tr.doc.resolve(caretPosIn(tr.doc.nodeAt(draggedPos)!, draggedPos))));
+}

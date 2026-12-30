@@ -1,0 +1,18 @@
+{
+  "StudyGoals": {
+    "Title": "Objectifs d'étude",
+    "Description": "Progression quotidienne ou hebdomadaire vers les objectifs d'étude.",
+    "CardsReviewed": "Cartes révisées",
+    "SessionsCompleted": "Sessions terminées",
+    "MinutesStudied": "Minutes d'étude",
+    "SettingGoalType": "Période",
+    "SettingGoalTypeDaily": "Quotidienne",
+    "SettingGoalTypeWeekly": "Hebdomadaire",
+    "SettingMetric": "Afficher en premier",
+    "SettingMetricCards": "Cartes",
+    "SettingMetricMinutes": "Minutes",
+    "SettingTargetCards": "Cartes par jour",
+    "SettingTargetSessions": "Sessions par jour",
+    "SettingTargetMinutes": "Minutes par jour"
+  }
+}

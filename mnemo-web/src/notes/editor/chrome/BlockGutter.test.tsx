@@ -1,0 +1,771 @@
+// @vitest-environment jsdom
+
+// jsdom reports zero rects so placement is tested as a pure function.
+
+import { act, Profiler, StrictMode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { EditorView } from 'prosemirror-view';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { formatChord } from '@/keybinds/chord';
+import { getBlockSelection, setBlockSelection } from '../../selection/block-selection-plugin';
+import { buildNoteEditState } from '../../edit/build-edit-state';
+import { block, span } from '../mapper/fixtures';
+import type { BlockRegistry } from '../registry/build';
+import { resolveServices, toNodeViews } from '../view/nodeviews';
+import { BlockGutter } from './BlockGutter';
+import { chromeRowGeometry, chromeRowTop } from './chrome-row';
+import { setCalloutEmoji } from './callout-icon';
+import { calloutIconRequest, closeCalloutIcon } from './callout-icon-request';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const MARGIN = 56;
+
+describe('chromeRowGeometry', () => {
+  it('sits the row in the margin, clear of the text and inside the pane', () => {
+    const row = chromeRowGeometry({ blockLeft: 100, rootLeft: 100 });
+    expect(row.left + row.width).toBeLessThan(100);
+    expect(row.left).toBeGreaterThanOrEqual(100 - MARGIN);
+    expect(row.overContent).toBe(false);
+  });
+
+  it('draws the same 46px row beside every block, wherever the block starts', () => {
+    for (const blockLeft of [100, 149, 260, 460, 889.5]) {
+      const row = chromeRowGeometry({ blockLeft, rootLeft: 100 });
+      expect([row.width, row.height]).toEqual([46, 28]);
+      expect(blockLeft - (row.left + row.width)).toBe(10);
+    }
+  });
+
+  it('reaches into the document column beside a block in a later cell', () => {
+    expect(chromeRowGeometry({ blockLeft: 400, rootLeft: 100 }).overContent).toBe(true);
+  });
+
+  it('sits a nested item row at its own indent', () => {
+    const top = chromeRowGeometry({ blockLeft: 100, rootLeft: 100 });
+    const nested = chromeRowGeometry({ blockLeft: 124, rootLeft: 100 });
+    expect(nested.left - top.left).toBe(24);
+    expect(nested.overContent).toBe(true);
+  });
+});
+
+describe('chromeRowTop', () => {
+  const note = { rowHeight: 28, clipTop: 48, clipBottom: 800 };
+
+  it('sits on the block while the block is inside the note', () => {
+    expect(chromeRowTop({ ...note, blockTop: 300, blockBottom: 340 })).toBe(300);
+  });
+
+  it('holds the row inside the note while a tall block runs off the top', () => {
+    expect(chromeRowTop({ ...note, blockTop: -400, blockBottom: 600 })).toBe(48);
+  });
+
+  it('holds the row inside the note at the bottom edge', () => {
+    expect(chromeRowTop({ ...note, blockTop: 790, blockBottom: 830 })).toBe(772);
+  });
+
+  it('drops the row once the block has left the note', () => {
+    expect(chromeRowTop({ ...note, blockTop: -90, blockBottom: -50 })).toBeNull();
+    expect(chromeRowTop({ ...note, blockTop: 810, blockBottom: 860 })).toBeNull();
+  });
+
+  it('clips nothing against a container that measures less than one row', () => {
+    expect(chromeRowTop({ rowHeight: 28, clipTop: 0, clipBottom: 0, blockTop: 300, blockBottom: 340 })).toBe(300);
+  });
+});
+
+type Blocks = Parameters<typeof buildNoteEditState>[0];
+
+interface Mounted {
+  view: EditorView;
+  registry: BlockRegistry;
+  chrome: HTMLElement;
+}
+
+let root: Root | null = null;
+let mounted: Mounted | null = null;
+let commits = 0;
+
+function mount(blocks: Blocks): Mounted {
+  const built = buildNoteEditState(blocks);
+  if (!built.ok) throw new Error('fixture did not build');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const view = new EditorView(host, {
+    state: built.state,
+    nodeViews: toNodeViews(built.registry, resolveServices()),
+  });
+
+  const chrome = document.createElement('div');
+  document.body.appendChild(chrome);
+  root = createRoot(chrome);
+  act(() =>
+    root?.render(
+      <StrictMode>
+        <Profiler id="gutter" onRender={() => (commits += 1)}>
+          <BlockGutter view={view} registry={built.registry} scrollRef={{ current: host }} />
+        </Profiler>
+      </StrictMode>,
+    ),
+  );
+
+  mounted = { view, registry: built.registry, chrome };
+  return mounted;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  closeCalloutIcon();
+});
+
+afterEach(() => {
+  if (root) act(() => root?.unmount());
+  root = null;
+  mounted?.view.destroy();
+  mounted = null;
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
+
+function hoverAt(target: Element, x: number, y: number): void {
+  act(() => {
+    target.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+  });
+}
+
+function hover(target: Element): void {
+  hoverAt(target, 0, 0);
+}
+
+function leave(): void {
+  act(() => {
+    document.body.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 500 }));
+    vi.advanceTimersByTime(300);
+  });
+}
+
+function remeasure(): void {
+  act(() => {
+    window.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(20);
+  });
+}
+
+function click(target: Element): void {
+  act(() => {
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+}
+
+function buttons(): string[] {
+  const chrome = mounted?.chrome;
+  if (!chrome) return [];
+  return [...chrome.querySelectorAll('button')].map((el) => el.getAttribute('aria-label') ?? '');
+}
+
+function blockElement(index: number): HTMLElement {
+  const el = mounted?.view.dom.children[index];
+  if (!(el instanceof HTMLElement)) throw new Error('no block element');
+  return el;
+}
+
+const calloutNote: Blocks = [
+  block('Callout', [span('remember')], { kind: 'callout', emoji: '💡', tone: 'info' }),
+  block('Text', [span('after')]),
+];
+
+const textNote: Blocks = [block('Text', [span('first')]), block('Text', [span('second')])];
+
+const columnNote: Blocks = [
+  block('TwoColumn', [span('')], { kind: 'twoColumn', splitRatio: 0.5 }, {
+    children: [
+      block('ColumnGroup', [span('')], { kind: 'empty' }, {
+        children: [block('Text', [span('left cell')])],
+      }),
+      block('ColumnGroup', [span('')], { kind: 'empty' }, {
+        children: [block('Text', [span('right cell')])],
+      }),
+    ],
+  }),
+];
+
+// jsdom produces no layout so the measured split is restated as rects here.
+const ROOT_LEFT = 549;
+const COLUMN_WIDTH = 665;
+const CELL_WIDTH = 324.5;
+const SPLITTER_WIDTH = 40;
+const RIGHT_CELL_LEFT = ROOT_LEFT + CELL_WIDTH + SPLITTER_WIDTH;
+
+function fakeRect(el: Element, x: number, y: number, width: number, height: number): void {
+  el.getBoundingClientRect = () => new DOMRect(x, y, width, height);
+}
+
+interface FakeColumns {
+  splitter: HTMLElement;
+  leftBlock: HTMLElement;
+  rightBlock: HTMLElement;
+}
+
+/** Write the measured layout onto the four elements the chrome reads a rect from. */
+function layOutColumns(view: EditorView): FakeColumns {
+  const cells = [...view.dom.querySelectorAll<HTMLElement>('[data-column]')];
+  const splitter = view.dom.querySelector<HTMLElement>('.notes-column-splitter');
+  const [leftCell, rightCell] = cells;
+  const leftBlock = leftCell?.lastElementChild;
+  const rightBlock = rightCell?.lastElementChild;
+  if (
+    !splitter ||
+    !leftCell ||
+    !rightCell ||
+    !(leftBlock instanceof HTMLElement) ||
+    !(rightBlock instanceof HTMLElement)
+  ) {
+    throw new Error('the two-column fixture did not render');
+  }
+  fakeRect(view.dom, ROOT_LEFT, 0, COLUMN_WIDTH, 800);
+  fakeRect(leftCell, ROOT_LEFT, 0, CELL_WIDTH, 200);
+  fakeRect(rightCell, RIGHT_CELL_LEFT, 0, CELL_WIDTH, 200);
+  fakeRect(leftBlock, ROOT_LEFT, 0, CELL_WIDTH, 24);
+  fakeRect(rightBlock, RIGHT_CELL_LEFT, 100, CELL_WIDTH, 24);
+  fakeRect(splitter, ROOT_LEFT + CELL_WIDTH, 0, SPLITTER_WIDTH, 200);
+  return { splitter, leftBlock, rightBlock };
+}
+
+function rowBox(): Record<string, string> {
+  const el = mounted?.chrome.querySelector('[data-block-gutter]');
+  if (!(el instanceof HTMLElement)) throw new Error('no chrome row');
+  return { left: el.style.left, top: el.style.top, width: el.style.width, height: el.style.height };
+}
+
+const RIGHT_ROW = { left: '857.5px', top: '98px', width: '46px', height: '28px' };
+const LEFT_ROW = { left: '493px', top: '-2px', width: '46px', height: '28px' };
+
+describe('BlockGutter', () => {
+  it('offers a callout the same row as any other block', () => {
+    mount(calloutNote);
+    hover(blockElement(0));
+    expect(buttons()).toEqual(['InsertBlockBelow', 'BlockActionsFormat']);
+    hover(blockElement(1));
+    expect(buttons()).toEqual(['InsertBlockBelow', 'BlockActionsFormat']);
+  });
+
+  it('opens the block list from the plus and a pick inserts below that block', () => {
+    const { view } = mount(textNote);
+    hover(blockElement(0));
+    const plus = mounted?.chrome.querySelector<HTMLButtonElement>('button[aria-label="InsertBlockBelow"]');
+    if (!plus) throw new Error('no plus');
+    click(plus);
+    const list = document.querySelector('.notes-slash-menu:not([data-hidden])');
+    expect(list).not.toBeNull();
+    const input = list?.querySelector('input');
+    if (!input) throw new Error('no search field');
+    act(() => {
+      input.value = 'quote';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    const names: string[] = [];
+    view.state.doc.forEach((node) => names.push(node.type.name));
+    expect(names).toEqual(['paragraph', 'quote', 'paragraph']);
+    expect(view.state.doc.child(0).textContent).toBe('first');
+    expect(view.state.doc.child(2).textContent).toBe('second');
+  });
+
+  it('keeps its buttons out of Tab order, so typing and pressing Tab never lands here', () => {
+    mount(calloutNote);
+    hover(blockElement(0));
+    const els = mounted?.chrome.querySelectorAll('button') ?? [];
+    expect(els.length).toBeGreaterThan(0);
+    for (const el of els) expect(el.tabIndex).toBe(-1);
+  });
+
+  it('stays on the callout across a glyph change', () => {
+    const { view, registry } = mount(calloutNote);
+    hover(blockElement(0));
+    const before = blockElement(0);
+
+    act(() => {
+      setCalloutEmoji(view, registry, { pos: 0, sid: String(view.state.doc.child(0).attrs.sid) }, '🚀');
+    });
+    expect(before.isConnected).toBe(true);
+
+    remeasure();
+    expect(buttons()).toEqual(['InsertBlockBelow', 'BlockActionsFormat']);
+  });
+
+  it('lets go of the block when the pointer leaves', () => {
+    mount(calloutNote);
+    hover(blockElement(0));
+    leave();
+    expect(buttons()).toEqual([]);
+  });
+
+  it('lets go of the block when the pointer leaves after a grip drag', () => {
+    // The drop resolver probes the page and jsdom does not lay it out.
+    Object.defineProperty(document, 'elementFromPoint', { value: () => null, configurable: true });
+    onTestFinished(() => {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    });
+    mount(calloutNote);
+    hover(blockElement(0));
+    const grip = mounted?.chrome.querySelectorAll('button')[1];
+    if (!grip) throw new Error('no grip');
+    const pointer = (type: string, x: number, target: EventTarget) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 0 });
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    };
+    pointer('pointerover', 0, grip);
+    pointer('pointerdown', 0, grip);
+    pointer('pointermove', 40, window);
+    expect(buttons()).toEqual([]);
+    pointer('pointerup', 40, window);
+
+    leave();
+    expect(buttons()).toEqual([]);
+  });
+
+  describe('while a block is carried', () => {
+    const longText = 'A very long opening sentence that keeps going well past forty characters';
+
+    function startDrag(blocks: Blocks, index: number): { grip: Element; move: (x: number) => void } {
+      Object.defineProperty(document, 'elementFromPoint', { value: () => null, configurable: true });
+      onTestFinished(() => {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      });
+      mount(blocks);
+      hover(blockElement(index));
+      const grip = mounted?.chrome.querySelectorAll('button')[1];
+      if (!grip) throw new Error('no grip');
+      const pointer = (type: string, x: number, target: EventTarget) => {
+        const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 0 });
+        Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+        Object.defineProperty(event, 'pointerId', { value: 1 });
+        act(() => {
+          target.dispatchEvent(event);
+        });
+      };
+      pointer('pointerdown', 0, grip);
+      pointer('pointermove', 40, window);
+      return { grip, move: (x) => pointer('pointermove', x, window) };
+    }
+
+    const ghost = () => document.body.querySelector<HTMLElement>('.rounded-pop');
+
+    it('names the block by its first words in an untilted ghost', () => {
+      startDrag([block('Text', [span(longText)]), block('Text', [span('after')])], 0);
+      const shown = ghost();
+      expect(shown?.textContent).toBe(`${longText.slice(0, 40).trimEnd()}…`);
+      expect(shown?.style.transform).not.toMatch(/rotate\((?!0deg)/);
+    });
+
+    it('names a block with no text by its type', () => {
+      startDrag([block('Divider', []), block('Text', [span('after')])], 0);
+      expect(ghost()?.textContent).toBe('Divider');
+    });
+
+    it('dims the source until Escape puts everything back', () => {
+      startDrag([block('Text', [span('one')]), block('Text', [span('two')])], 0);
+      expect(blockElement(0).classList.contains('notes-drag-source')).toBe(true);
+      expect(blockElement(1).classList.contains('notes-drag-source')).toBe(false);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(blockElement(0).classList.contains('notes-drag-source')).toBe(false);
+      expect(ghost()).toBeNull();
+    });
+
+    it('clears an earlier mark when the block picked up is not marked', () => {
+      const { view } = mount([
+        block('Text', [span('one')]),
+        block('Text', [span('two')]),
+        block('Text', [span('three')]),
+      ]);
+      const sid = String(view.state.doc.child(2).attrs.sid);
+      act(() => {
+        setBlockSelection(view, { selected: new Set([sid]), anchorSid: sid });
+      });
+      hover(blockElement(0));
+      const grip = mounted?.chrome.querySelectorAll('button')[1];
+      if (!grip) throw new Error('no grip');
+      Object.defineProperty(document, 'elementFromPoint', { value: () => null, configurable: true });
+      onTestFinished(() => {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      });
+      const pointer = (type: string, x: number, target: EventTarget) => {
+        const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 0 });
+        Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+        Object.defineProperty(event, 'pointerId', { value: 1 });
+        act(() => {
+          target.dispatchEvent(event);
+        });
+      };
+      pointer('pointerdown', 0, grip);
+      pointer('pointermove', 40, window);
+      expect(blockElement(0).classList.contains('notes-drag-source')).toBe(true);
+      expect(getBlockSelection(view.state).selected.size).toBe(0);
+    });
+
+    it('holds the grabbing cursor for the drag and lets go on Escape and on unmount', () => {
+      const html = document.documentElement;
+      startDrag([block('Text', [span('one')]), block('Text', [span('two')])], 0);
+      expect(html.classList.contains('app-hold-cursor')).toBe(true);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(html.classList.contains('app-hold-cursor')).toBe(false);
+      startDrag([block('Text', [span('one')]), block('Text', [span('two')])], 0);
+      expect(html.classList.contains('app-hold-cursor')).toBe(true);
+      act(() => {
+        root?.unmount();
+      });
+      root = null;
+      expect(html.classList.contains('app-hold-cursor')).toBe(false);
+    });
+
+    it('carries a marked run under one ghost with a count', () => {
+      const { view, registry } = mount([
+        block('Text', [span('one')]),
+        block('Text', [span('two')]),
+        block('Text', [span('three')]),
+      ]);
+      act(() => {
+        const sids = [0, 1].map((i) => String(view.state.doc.child(i).attrs.sid));
+        setBlockSelection(view, { selected: new Set(sids), anchorSid: sids[0] });
+      });
+      expect(registry).toBeDefined();
+      hover(blockElement(1));
+      const grip = mounted?.chrome.querySelectorAll('button')[1];
+      if (!grip) throw new Error('no grip');
+      const pointer = (type: string, x: number, target: EventTarget) => {
+        const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 0 });
+        Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+        Object.defineProperty(event, 'pointerId', { value: 1 });
+        act(() => {
+          target.dispatchEvent(event);
+        });
+      };
+      Object.defineProperty(document, 'elementFromPoint', { value: () => null, configurable: true });
+      onTestFinished(() => {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      });
+      pointer('pointerdown', 0, grip);
+      pointer('pointermove', 40, window);
+      expect(ghost()?.textContent).toBe('one2');
+      expect(blockElement(0).classList.contains('notes-drag-source')).toBe(true);
+      expect(blockElement(1).classList.contains('notes-drag-source')).toBe(true);
+      expect(blockElement(2).classList.contains('notes-drag-source')).toBe(false);
+    });
+  });
+
+  it('holds the chrome on its block while the block menu is open', () => {
+    mount(calloutNote);
+    hover(blockElement(1));
+    const grip = [...(mounted?.chrome.querySelectorAll('button') ?? [])].at(-1);
+    if (!grip) throw new Error('no grip');
+    click(grip);
+    expect(grip.getAttribute('aria-expanded')).toBe('true');
+
+    leave();
+    expect(buttons()).toEqual(['InsertBlockBelow', 'BlockActionsFormat']);
+  });
+
+  it('shows the chords beside the move, duplicate and delete rows', () => {
+    mount(calloutNote);
+    hover(blockElement(1));
+    const grip = [...(mounted?.chrome.querySelectorAll('button') ?? [])].at(-1);
+    if (!grip) throw new Error('no grip');
+    click(grip);
+
+    const text = (label: string) =>
+      [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.startsWith(label))
+        ?.textContent ?? '';
+    expect(text('MoveUp')).toContain(formatChord('Primary+Shift+Up'));
+    expect(text('MoveDown')).toBe('MoveDown');
+    expect(text('Duplicate')).toContain(formatChord('Primary+D'));
+    expect(text('Delete')).toContain(formatChord('Delete'));
+  });
+
+  it('leaves the caret in the document after a verb rather than on the grip', () => {
+    const { view } = mount(calloutNote);
+    hover(blockElement(1));
+    const grip = [...(mounted?.chrome.querySelectorAll('button') ?? [])].at(-1);
+    if (!grip) throw new Error('no grip');
+    click(grip);
+
+    const row = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent?.startsWith('Duplicate'),
+    );
+    if (!row) throw new Error('no duplicate row');
+    click(row);
+    expect(view.state.doc.childCount).toBe(3);
+
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    expect(document.activeElement).not.toBe(grip);
+    expect(view.hasFocus()).toBe(true);
+  });
+
+  it('puts the focus back on the grip when the menu is dismissed instead', () => {
+    mount(calloutNote);
+    hover(blockElement(1));
+    const grip = [...(mounted?.chrome.querySelectorAll('button') ?? [])].at(-1);
+    if (!grip) throw new Error('no grip');
+    click(grip);
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      vi.advanceTimersByTime(50);
+    });
+    expect(document.activeElement).toBe(grip);
+  });
+
+  it('still hands the grip back on a dismissal that follows a verb', () => {
+    mount(calloutNote);
+    hover(blockElement(1));
+    const grip = [...(mounted?.chrome.querySelectorAll('button') ?? [])].at(-1);
+    if (!grip) throw new Error('no grip');
+
+    click(grip);
+    const row = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent?.startsWith('Duplicate'),
+    );
+    if (!row) throw new Error('no duplicate row');
+    click(row);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+    click(grip);
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      vi.advanceTimersByTime(50);
+    });
+    expect(document.activeElement).toBe(grip);
+  });
+
+  it('hands the glyph row on to the picker, and leaves the focus to it', () => {
+    const { view } = mount(calloutNote);
+    hover(blockElement(0));
+    const grip = [...(mounted?.chrome.querySelectorAll('button') ?? [])].at(-1);
+    if (!grip) throw new Error('no grip');
+    click(grip);
+
+    const row = [...document.querySelectorAll('[role="menuitem"]')].find(
+      (item) => item.textContent === 'CalloutIcon',
+    );
+    if (!row) throw new Error('no glyph row');
+    click(row);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+
+    expect(calloutIconRequest()).toEqual({ pos: 0, sid: String(view.state.doc.child(0).attrs.sid) });
+    expect(document.activeElement).not.toBe(grip);
+  });
+
+  it('draws the plain row left of a block in a later cell, over the gap', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    expect(rowBox()).toEqual(RIGHT_ROW);
+    expect(buttons()).toEqual(['InsertBlockBelow', 'BlockActionsFormat']);
+    const el = mounted?.chrome.querySelector('[data-block-gutter]');
+    expect(el?.className).not.toMatch(/bg-canvas|shadow|flex-col/);
+  });
+
+  it('moves the splitter bar clear of the row, up, and back when the row goes', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    expect(columns.splitter.style.getPropertyValue('--notes-splitter-bar-y')).toBe('66px');
+    hoverAt(columns.leftBlock, 700, 400);
+    expect(columns.splitter.style.getPropertyValue('--notes-splitter-bar-y')).toBe('');
+  });
+
+  it('only writes the bar position when it changes', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    const set = vi.spyOn(columns.splitter.style, 'setProperty');
+    hoverAt(columns.rightBlock, 930, 110);
+    const first = set.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    remeasure();
+    remeasure();
+    expect(set.mock.calls.length).toBe(first);
+  });
+
+  it('holds the bar where it was pressed while the splitter is dragged, and lets go after', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    columns.splitter.classList.add('is-dragging');
+    hoverAt(columns.leftBlock, 700, 400);
+    expect(columns.splitter.style.getPropertyValue('--notes-splitter-bar-y')).toBe('66px');
+    columns.splitter.classList.remove('is-dragging');
+    act(() => {
+      window.dispatchEvent(new Event('pointerup'));
+    });
+    expect(columns.splitter.style.getPropertyValue('--notes-splitter-bar-y')).toBe('');
+  });
+
+  it('leaves the bar in the middle when the row is not over it', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    fakeRect(columns.splitter, ROOT_LEFT + CELL_WIDTH, 0, SPLITTER_WIDTH, 800);
+    fakeRect(columns.rightBlock, RIGHT_CELL_LEFT, 600, CELL_WIDTH, 24);
+    hoverAt(columns.rightBlock, 930, 610);
+    expect(columns.splitter.style.getPropertyValue('--notes-splitter-bar-y')).toBe('');
+  });
+
+  it('keeps the row on its block while the pointer is on the splitter', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    hoverAt(columns.splitter, 881, 400);
+    expect(rowBox()).toEqual(RIGHT_ROW);
+  });
+
+  it('hides the row while a splitter drag reflows the lanes, and offers it again after', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    columns.splitter.classList.add('is-dragging');
+    hoverAt(columns.leftBlock, 700, 400);
+    expect(mounted?.chrome.querySelector('[data-block-gutter]')).toBeNull();
+    columns.splitter.classList.remove('is-dragging');
+    hoverAt(columns.leftBlock, 700, 400);
+    expect(rowBox()).toEqual(LEFT_ROW);
+  });
+
+  it('keeps the row on its block while the pointer crosses to it', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    hoverAt(columns.leftBlock, 870, 112);
+    expect(rowBox()).toEqual(RIGHT_ROW);
+  });
+
+  it('offers the neighbour again the moment the pointer leaves the crossing', () => {
+    const { view } = mount(columnNote);
+    const columns = layOutColumns(view);
+    hoverAt(columns.rightBlock, 930, 110);
+    hoverAt(columns.leftBlock, 700, 400);
+    expect(rowBox()).toEqual(LEFT_ROW);
+  });
+
+  it('lets go of a block that is deleted from under it', () => {
+    const { view } = mount(calloutNote);
+    hover(blockElement(0));
+
+    act(() => {
+      view.dispatch(view.state.tr.delete(0, view.state.doc.child(0).nodeSize));
+    });
+    remeasure();
+    expect(buttons()).toEqual([]);
+
+    hover(blockElement(0));
+    expect(buttons()).toEqual(['InsertBlockBelow', 'BlockActionsFormat']);
+  });
+
+  it('does not commit when keyup and scroll leave the block and its box unchanged', () => {
+    const { view } = mount(textNote);
+    hover(blockElement(0));
+    act(() => {
+      view.focus();
+      view.dom.dispatchEvent(new Event('keyup'));
+    });
+    const before = commits;
+
+    for (let i = 0; i < 5; i++) {
+      act(() => {
+        view.dom.dispatchEvent(new Event('keyup'));
+      });
+      remeasure();
+    }
+    expect(commits).toBe(before);
+  });
+
+  it('commits when a scroll moves the block', () => {
+    mount(textNote);
+    const el = blockElement(0);
+    hover(el);
+    const before = commits;
+    fakeRect(el, 100, 40, 300, 20);
+    remeasure();
+    expect(commits).toBeGreaterThan(before);
+  });
+
+  it('measures once per frame however many scroll events arrive', () => {
+    mount(textNote);
+    const el = blockElement(0);
+    hover(el);
+    const measure = vi.spyOn(el, 'getBoundingClientRect');
+    act(() => {
+      for (let i = 0; i < 10; i++) window.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(20);
+    });
+    const perFrame = measure.mock.calls.length;
+    expect(perFrame).toBeGreaterThan(0);
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(20);
+    });
+    expect(measure.mock.calls.length - perFrame).toBe(perFrame);
+  });
+
+  it('does not commit while a block scrolls past outside the note', () => {
+    const { view } = mount(textNote);
+    const host = view.dom.parentElement!;
+    fakeRect(host, 0, 100, 600, 500);
+    const el = blockElement(0);
+    fakeRect(el, 100, -300, 300, 20);
+    hover(el);
+    remeasure();
+    const before = commits;
+    for (const top of [-340, -380, -420]) {
+      fakeRect(el, 100, top, 300, 20);
+      remeasure();
+    }
+    expect(commits).toBe(before);
+    fakeRect(el, 100, 200, 300, 20);
+    remeasure();
+    expect(commits).toBeGreaterThan(before);
+  });
+
+  it('does not commit when typing changes the block text but not its box', () => {
+    const { view } = mount(textNote);
+    act(() => {
+      view.focus();
+      view.dom.dispatchEvent(new Event('keyup'));
+    });
+    const before = commits;
+    for (const ch of 'abc') {
+      act(() => {
+        view.dispatch(view.state.tr.insertText(ch, 2));
+        view.dom.dispatchEvent(new Event('keyup'));
+      });
+    }
+    expect(commits).toBe(before);
+  });
+
+  it('commits when the block keeps its type but gets new attributes', () => {
+    const { view } = mount(textNote);
+    act(() => {
+      view.focus();
+      view.dom.dispatchEvent(new Event('keyup'));
+    });
+    const before = commits;
+    const node = view.state.doc.child(0);
+    act(() => {
+      view.dispatch(view.state.tr.setNodeMarkup(0, undefined, { ...node.attrs }));
+      view.dom.dispatchEvent(new Event('keyup'));
+    });
+    expect(commits).toBeGreaterThan(before);
+  });
+});

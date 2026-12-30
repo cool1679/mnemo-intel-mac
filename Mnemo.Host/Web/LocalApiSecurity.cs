@@ -1,0 +1,80 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Mnemo.Host.Web;
+
+/// <summary>Loopback binding alone does not stop drive-by requests from a browser tab on the same machine.</summary>
+public static class LocalApiSecurity
+{
+    /// <summary>Mints the per-launch bearer token as 256 bits of lowercase hex.</summary>
+    public static string MintBearerToken()
+        => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+    public static IApplicationBuilder UseLoopbackHostGuard(this IApplicationBuilder app)
+        => app.Use(async (ctx, next) =>
+        {
+            var host = ctx.Request.Host.Host;
+            if (!string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                && host != "127.0.0.1")
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            await next(ctx).ConfigureAwait(false);
+        });
+
+    /// <summary>Non-API paths stay open because the page delivers the token to the client.</summary>
+    public static IApplicationBuilder UseApiBearerToken(
+        this IApplicationBuilder app, string bearerToken, ImageCookie imageCookie, params PathString[] exemptPaths)
+    {
+        var expected = Encoding.UTF8.GetBytes("Bearer " + bearerToken);
+        var expectedCookie = Encoding.UTF8.GetBytes(imageCookie.Value);
+
+        return app.Use(async (ctx, next) =>
+        {
+            if (ctx.Request.Path.StartsWithSegments("/api") && !IsExempt(ctx.Request.Path, exemptPaths))
+            {
+                var presented = Encoding.UTF8.GetBytes(ctx.Request.Headers.Authorization.ToString());
+                if (!CryptographicOperations.FixedTimeEquals(presented, expected)
+                    && !HasImageCookie(ctx, imageCookie.Name, expectedCookie))
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    return;
+                }
+            }
+
+            await next(ctx).ConfigureAwait(false);
+        });
+    }
+
+    private static bool HasImageCookie(HttpContext ctx, string name, byte[] expected)
+    {
+        var request = ctx.Request;
+        if (!HttpMethods.IsGet(request.Method)
+            || ctx.GetEndpoint()?.Metadata.GetMetadata<ImageCookieRoute>() is null)
+            return false;
+
+        // A missing header is allowed.
+        var site = request.Headers["Sec-Fetch-Site"].ToString();
+        if (site.Length > 0 && site != "same-origin")
+            return false;
+
+        var presented = request.Cookies[name];
+        return presented is not null
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(presented), expected);
+    }
+
+    private static bool IsExempt(PathString path, PathString[] exemptPaths)
+    {
+        foreach (var exempt in exemptPaths)
+        {
+            if (path == exempt)
+                return true;
+        }
+
+        return false;
+    }
+}

@@ -1,0 +1,119 @@
+# Manual workflow to build a macOS .dmg installer and portable .zip (defaults to Intel Mac / osx-x64).
+# Run it from the Actions tab on GitHub — no local Mac required.
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      rid:
+        description: "Target macOS architecture"
+        type: choice
+        options:
+          - osx-x64
+          - osx-arm64
+        default: osx-x64
+      version:
+        description: "Optional version override (leave blank to use Directory.Build.props)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-dmg:
+    runs-on: ${{ inputs.rid == 'osx-arm64' && 'macos-latest' || 'macos-15-intel' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          # Exact version matching release.yml and ci.yml so npm ci accepts package-lock.json.
+          node-version: "24.11.1"
+          cache: npm
+          cache-dependency-path: mnemo-web/package-lock.json
+
+      - name: Ensure jq is installed
+        run: command -v jq >/dev/null 2>&1 || brew install jq
+
+      - name: Set up optional Google OAuth client
+        id: oauth
+        shell: bash
+        env:
+          MNEMO_GOOGLE_OAUTH_CLIENT: ${{ secrets.MNEMO_GOOGLE_OAUTH_CLIENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MNEMO_GOOGLE_OAUTH_CLIENT" ]; then
+            echo "No Google client secret; building without sync."
+            exit 0
+          fi
+          file="$RUNNER_TEMP/google-oauth.json"
+          printf '%s' "$MNEMO_GOOGLE_OAUTH_CLIENT" > "$file"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - name: Set up optional macOS code signing
+        id: macsign
+        shell: bash
+        env:
+          MACOS_APP_CERT_P12: ${{ secrets.MACOS_APP_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MACOS_APP_CERT_P12" ] || [ -z "$MACOS_CERT_PASSWORD" ]; then
+            echo "::warning::MACOS_APP_CERT_P12 or MACOS_CERT_PASSWORD not set; building ad-hoc signed DMG."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          kc="$RUNNER_TEMP/mnemo-signing.keychain-db"
+          kcpass="$(uuidgen)"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          printf '%s' "$MACOS_APP_CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$kc" | grep -m1 -o '"Developer ID Application: [^"]*"' | tr -d '"' || true)"
+          [ -n "$identity" ] || { echo "::error::No Developer ID Application identity found."; exit 1; }
+          echo "keychain=$kc" >> "$GITHUB_OUTPUT"
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
+      - name: Build macOS DMG and portable zip
+        shell: bash
+        env:
+          RID: ${{ inputs.rid }}
+          VERSION_OVERRIDE: ${{ inputs.version }}
+          OAUTH_FILE: ${{ steps.oauth.outputs.file }}
+          SIGN_IDENTITY: ${{ steps.macsign.outputs.identity }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build-macos-intel-dmg.sh scripts/restore-typst.sh
+          args=(--rid "$RID" --output-dir build/macos --sign-identity "$SIGN_IDENTITY")
+          if [ -n "$VERSION_OVERRIDE" ]; then
+            args+=(--version "$VERSION_OVERRIDE")
+          fi
+          if [ -n "$OAUTH_FILE" ]; then
+            args+=(--oauth-file "$OAUTH_FILE")
+          fi
+          ./scripts/build-macos-intel-dmg.sh "${args[@]}"
+
+      - name: Upload DMG and portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: mnemo-${{ inputs.rid }}-dmg
+          path: |
+            build/macos/*.dmg
+            build/macos/*.zip
+            build/macos/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Remove signing keychain
+        if: always() && steps.macsign.outputs.keychain != ''
+        shell: bash
+        run: security delete-keychain "${{ steps.macsign.outputs.keychain }}"

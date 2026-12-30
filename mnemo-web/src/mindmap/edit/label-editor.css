@@ -1,0 +1,8 @@
+.mm-editor .ProseMirror {
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mm-editor .ProseMirror p {
+  margin: 0;
+}

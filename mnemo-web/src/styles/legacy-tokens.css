@@ -1,0 +1,119 @@
+/* Temporary shim. Delete an entry once no module reads it and add nothing new. */
+
+:root,
+[data-theme="light"] {
+  --workspace-background: var(--canvas);
+  --surface: var(--canvas);
+  --surface-subtle: var(--canvas-sunken);
+  --overlay-background: var(--canvas);
+  --popover: var(--canvas);
+  --card-background-secondary: var(--canvas-sunken);
+  --sidebar-background: var(--frame);
+  --sidebar-border: var(--line-soft);
+  --notes-pane-background: var(--frame);
+  --topbar-background: transparent;
+  --topbar-border: var(--line-soft);
+  --widget-background: var(--canvas);
+  --widget-background-primary: var(--canvas);
+  --widget-background-hover: var(--frame-hover);
+
+  --foreground: var(--ink);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-tertiary: var(--ink-3);
+  --text-faded: var(--ink-icon);
+  --text-disabled: var(--ink-icon);
+  --version-text: var(--ink-3);
+
+  /* The old name usually meant the hairline between panels. */
+  --border: var(--line-soft);
+  --line-color: var(--line);
+  --divider-subtle: var(--line-soft);
+
+  --accent-subtle-background: var(--accent-wash);
+  --accent-border-subtle: var(--accent-wash);
+
+  --secondary: var(--frame-active);
+  --secondary-button-background: var(--frame-active);
+  --secondary-button-text-color: var(--ink);
+  --button-background-pointer-over: var(--frame-hover);
+  --button-background-pressed: var(--frame-active);
+  --destructive-button-color: var(--danger);
+
+  --nav-button-hover: var(--frame-hover);
+  --list-item-hover-background: var(--frame-hover);
+  --notification-flyout-hover: var(--frame-hover);
+  --navigation-button-background-hover: var(--frame-hover);
+  --navigation-button-background-selected: var(--frame-active);
+  --navigation-button-foreground: var(--ink-2);
+  --navigation-button-foreground-hover: var(--ink);
+  --navigation-button-foreground-selected: var(--ink);
+  --navigation-button-icon: var(--ink-icon);
+  --navigation-button-icon-selected: var(--ink-2);
+  --sidebar-logo: var(--accent);
+
+  --text-control-background: var(--canvas);
+  --text-control-border: var(--line);
+  --text-control-border-pointer-over: var(--line);
+  --text-control-placeholder-foreground: var(--ink-3);
+
+  --search-bar-background: var(--canvas);
+  --search-bar-border: var(--line);
+  --search-bar-hover: var(--frame-hover);
+  --search-bar-text: var(--ink-3);
+  --search-bar-shortcut-background: var(--canvas-sunken);
+
+  --card-icon-background: var(--canvas-sunken);
+  --swatch-cell-color: var(--line);
+  --elevation-1: var(--e-canvas);
+  --elevation-2: var(--e-canvas);
+  --elevation-3: var(--e-pop);
+  --elevation-4: var(--e-pop);
+
+  /* Superseded by --sidebar-w and --topbar-h. */
+  --sidebar-width: var(--sidebar-w);
+  --sidebar-inset: 10px 14px 12px 14px;
+  --topbar-height: var(--topbar-h);
+  --topbar-inset: 0 14px 0 20px;
+  --topbar-search-width: 230px;
+  --overview-cell: 120px;
+  --notes-split: 248px;
+
+  --flashcard-state-new: var(--state-new);
+  --flashcard-state-learning: var(--state-learn);
+  --flashcard-retention-high: oklch(0.6 0.11 152);
+  --flashcard-retention-high-hover: oklch(0.55 0.12 152);
+
+  /* All five kinds must exist since each is looked up by name. */
+  --toast-background-primary: var(--canvas);
+  --toast-title-color: var(--ink);
+  --toast-description-color: var(--ink-2);
+  --toast-dismiss-button-background: var(--frame-hover);
+  --toast-dismiss-button-foreground: var(--ink-2);
+  --toast-timer-track: var(--line-soft);
+  --toast-timer-fill: var(--accent);
+  --toast-accent-info: oklch(0.6 0.13 245);
+  --toast-accent-success: oklch(0.6 0.12 152);
+  --toast-accent-warning: oklch(0.72 0.13 80);
+  --toast-accent-action: var(--accent);
+  --toast-accent-task: oklch(0.58 0.15 295);
+  --toast-icon-badge-info: oklch(0.94 0.03 245);
+  --toast-icon-badge-success: oklch(0.94 0.03 152);
+  --toast-icon-badge-warning: oklch(0.94 0.04 80);
+  --toast-icon-badge-action: var(--accent-wash);
+  --toast-icon-badge-task: oklch(0.94 0.035 295);
+}
+
+[data-theme="dark"] {
+  --flashcard-retention-high: oklch(0.74 0.11 152);
+  --flashcard-retention-high-hover: oklch(0.79 0.11 152);
+
+  --toast-accent-info: oklch(0.72 0.13 245);
+  --toast-accent-success: oklch(0.74 0.12 152);
+  --toast-accent-warning: oklch(0.82 0.13 80);
+  --toast-accent-task: oklch(0.72 0.14 295);
+  --toast-icon-badge-info: oklch(0.32 0.06 245);
+  --toast-icon-badge-success: oklch(0.32 0.06 152);
+  --toast-icon-badge-warning: oklch(0.33 0.06 80);
+  --toast-icon-badge-task: oklch(0.32 0.06 295);
+}

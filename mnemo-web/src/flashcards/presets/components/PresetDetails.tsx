@@ -1,0 +1,172 @@
+import type { ReactNode } from "react"
+
+import type { AutoReveal, LeechAction } from "@/api/types"
+import { useT } from "@/i18n/useT"
+import { SettingRowList } from "@/settings/components/SettingRowList"
+import { SettingRowShell } from "@/settings/components/SettingRowShell"
+import { SelectControl } from "@/settings/components/controls/SelectControl"
+import { Switch } from "@/components/ui/switch"
+
+import { NumberStepper } from "../controls/NumberStepper"
+import { RetentionSlider } from "../controls/RetentionSlider"
+import { StepsField } from "../controls/StepsField"
+import {
+  MAX_LEECH_LAPSES,
+  MAX_NEW_PER_DAY,
+  MAX_REVIEWS_PER_DAY,
+  retentionPercent,
+  type PresetDraft,
+} from "../presets"
+import { PresetOptimizer } from "./PresetOptimizer"
+
+export function PresetDetails({
+  draft,
+  stepsText,
+  stepsInvalid,
+  onPatch,
+  onStepsTextChange,
+}: {
+  draft: PresetDraft
+  stepsText: string
+  stepsInvalid: boolean
+  onPatch: (patch: Partial<PresetDraft>) => void
+  onStepsTextChange: (next: string) => void
+}) {
+  const t = useT()
+  const fc = (key: string, params?: Record<string, string | number>) => t("Flashcards", key, params)
+
+  const lapseActionChoices: { value: LeechAction; label: string }[] = [
+    { value: "none", label: fc("ReviewSettingsLapseActionNone") },
+    { value: "tag", label: fc("ReviewSettingsLapseActionTag") },
+    { value: "suspend", label: fc("ReviewSettingsLapseActionSuspend") },
+  ]
+
+  const autoRevealChoices: { value: AutoReveal; label: string }[] = [
+    { value: "off", label: fc("ReviewSettingsAutoRevealOff") },
+    { value: "five-seconds", label: fc("ReviewSettingsAutoReveal5s") },
+    { value: "ten-seconds", label: fc("ReviewSettingsAutoReveal10s") },
+  ]
+
+  return (
+    <div className="min-w-0 flex-1 overflow-y-auto px-6 pb-2.5 pt-1.5">
+      <Section label={fc("ReviewSettingsDailyLimitsLabel")} first>
+        <SettingRowShell title={fc("ReviewSettingsNewPerDayTitle")}>
+          <NumberStepper
+            value={draft.newPerDay}
+            max={MAX_NEW_PER_DAY}
+            onChange={(newPerDay) => onPatch({ newPerDay })}
+            label={fc("ReviewSettingsNewPerDayTitle")}
+          />
+        </SettingRowShell>
+
+        <SettingRowShell title={fc("ReviewSettingsMaxReviewsTitle")}>
+          <NumberStepper
+            value={draft.maxReviewsPerDay}
+            max={MAX_REVIEWS_PER_DAY}
+            onChange={(maxReviewsPerDay) => onPatch({ maxReviewsPerDay })}
+            label={fc("ReviewSettingsMaxReviewsTitle")}
+          />
+        </SettingRowShell>
+      </Section>
+
+      <Section label={fc("ReviewSettingsSchedulingLabel")}>
+        <SettingRowShell
+          title={fc("ReviewSettingsRetentionTitle")}
+          description={fc("ReviewSettingsRetentionDescription")}
+        >
+          <RetentionSlider
+            percent={retentionPercent(draft.desiredRetention)}
+            onChange={(percent) => onPatch({ desiredRetention: percent / 100 })}
+            label={fc("ReviewSettingsRetentionTitle")}
+          />
+        </SettingRowShell>
+
+        <SettingRowShell
+          title={fc("ReviewSettingsLearningStepsTitle")}
+          description={fc("ReviewSettingsLearningStepsDescription")}
+        >
+          <StepsField
+            value={stepsText}
+            invalid={stepsInvalid}
+            onChange={onStepsTextChange}
+            label={fc("ReviewSettingsLearningStepsTitle")}
+          />
+        </SettingRowShell>
+
+        <SettingRowShell
+          title={fc("ReviewSettingsLapseLimitTitle")}
+          description={fc("ReviewSettingsLapseLimitDescription")}
+        >
+          <NumberStepper
+            value={draft.leechThreshold}
+            min={1}
+            max={MAX_LEECH_LAPSES}
+            onChange={(leechThreshold) => onPatch({ leechThreshold })}
+            label={fc("ReviewSettingsLapseLimitTitle")}
+          />
+        </SettingRowShell>
+
+        <SettingRowShell title={fc("ReviewSettingsLapseActionTitle")}>
+          <SelectControl
+            value={draft.leechAction}
+            choices={lapseActionChoices}
+            onChange={(value) => onPatch({ leechAction: value as LeechAction })}
+            label={fc("ReviewSettingsLapseActionTitle")}
+          />
+        </SettingRowShell>
+      </Section>
+
+      <Section label={fc("ReviewSettingsMemoryLabel")}>
+        {/* Keyed on the preset. A fit result never shows beside another preset. */}
+        <PresetOptimizer key={draft.serverId ?? draft.key} presetId={draft.serverId} />
+      </Section>
+
+      <Section label={fc("ReviewSettingsSessionLabel")}>
+        <SettingRowShell title={fc("ReviewSettingsShuffleTitle")}>
+          <Switch
+            checked={draft.shuffleOrder}
+            onChange={(shuffleOrder) => onPatch({ shuffleOrder })}
+            label={fc("ReviewSettingsShuffleTitle")}
+          />
+        </SettingRowShell>
+
+        <SettingRowShell
+          title={fc("ReviewSettingsBuryTitle")}
+          description={fc("ReviewSettingsBuryHint")}
+        >
+          <Switch
+            checked={draft.buryRelated}
+            onChange={(buryRelated) => onPatch({ buryRelated })}
+            label={fc("ReviewSettingsBuryTitle")}
+          />
+        </SettingRowShell>
+
+        <SettingRowShell title={fc("ReviewSettingsAutoRevealTitle")}>
+          <SelectControl
+            value={draft.autoReveal}
+            choices={autoRevealChoices}
+            onChange={(value) => onPatch({ autoReveal: value as AutoReveal })}
+            label={fc("ReviewSettingsAutoRevealTitle")}
+          />
+        </SettingRowShell>
+      </Section>
+    </div>
+  )
+}
+
+function Section({
+  label,
+  first = false,
+  children,
+}: {
+  label: string
+  first?: boolean
+  children: ReactNode
+}) {
+  return (
+    <section className={first ? "pt-3" : "pt-5"}>
+      <div className="pb-1 text-[12.5px] font-medium text-ink-3">{label}</div>
+      <SettingRowList>{children}</SettingRowList>
+    </section>
+  )
+}

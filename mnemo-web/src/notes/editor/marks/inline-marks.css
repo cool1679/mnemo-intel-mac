@@ -1,0 +1,63 @@
+.inline-marks code {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 0.88em;
+  background: var(--inline-code-fill, color-mix(in srgb, currentColor 10%, transparent));
+  color: var(--inline-code-ink, inherit);
+  border-radius: var(--radius-sm);
+  padding: 1px 5px;
+}
+.inline-marks mark {
+  background: var(--tone-amber-wash);
+  color: var(--inline-mark-ink, inherit);
+  border-radius: var(--radius-sm);
+  padding: 0 2px;
+}
+.inline-marks a[href] {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent);
+  cursor: pointer;
+}
+
+.inline-marks [data-fg-swatch="swatch1"] { color: var(--text-color-swatch-1); }
+.inline-marks [data-fg-swatch="swatch2"] { color: var(--text-color-swatch-2); }
+.inline-marks [data-fg-swatch="swatch3"] { color: var(--text-color-swatch-3); }
+.inline-marks [data-fg-swatch="swatch4"] { color: var(--text-color-swatch-4); }
+.inline-marks [data-fg-swatch="swatch5"] { color: var(--text-color-swatch-5); }
+.inline-marks [data-fg-swatch="swatch6"] { color: var(--text-color-swatch-6); }
+.inline-marks [data-fg-swatch="swatch7"] { color: var(--text-color-swatch-7); }
+.inline-marks [data-fg-swatch="swatch8"] { color: var(--text-color-swatch-8); }
+.inline-marks [data-fg-swatch="swatch9"] { color: var(--text-color-swatch-9); }
+.inline-marks [data-fg-swatch="swatch10"] { color: var(--text-color-swatch-10); }
+
+.inline-marks [data-bg-swatch="swatch1"] { background: var(--color-swatch-1); }
+.inline-marks [data-bg-swatch="swatch2"] { background: var(--color-swatch-2); }
+.inline-marks [data-bg-swatch="swatch3"] { background: var(--color-swatch-3); }
+.inline-marks [data-bg-swatch="swatch4"] { background: var(--color-swatch-4); }
+.inline-marks [data-bg-swatch="swatch5"] { background: var(--color-swatch-5); }
+.inline-marks [data-bg-swatch="swatch6"] { background: var(--color-swatch-6); }
+.inline-marks [data-bg-swatch="swatch7"] { background: var(--color-swatch-7); }
+.inline-marks [data-bg-swatch="swatch8"] { background: var(--color-swatch-8); }
+.inline-marks [data-bg-swatch="swatch9"] { background: var(--color-swatch-9); }
+.inline-marks [data-bg-swatch="swatch10"] { background: var(--color-swatch-10); }
+
+.inline-marks .notes-equation {
+  display: inline-block;
+  min-width: 10px;
+  padding: 0 2px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-fast);
+}
+.inline-marks .notes-equation:hover {
+  background: var(--frame-hover);
+}
+.inline-marks .notes-equation-empty {
+  padding: 0 6px;
+  background: var(--canvas-sunken);
+  color: var(--ink-3);
+  font-style: italic;
+}

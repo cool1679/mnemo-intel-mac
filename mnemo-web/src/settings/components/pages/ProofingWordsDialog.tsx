@@ -1,0 +1,248 @@
+import { useMemo, useState } from "react"
+
+import { ApiError } from "@/api/client"
+import { AppIcon } from "@/components/icon/AppIcon"
+import { Button } from "@/components/ui/button"
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuSectionLabel, MenuTrigger } from "@/components/ui/menu"
+import { ListState } from "@/components/ui/list-state"
+import { Modal } from "@/components/ui/modal"
+import { SearchField } from "@/components/ui/search-field"
+import { MODAL_MENU_CLASS } from "@/components/ui/modal-menu"
+import { useT } from "@/i18n/useT"
+import { useLanguageNamer } from "@/notes/proofing/useLanguageNamer"
+import {
+  useAddPersonalWord,
+  useProofingPersonalWords,
+  useRemovePersonalWord,
+  useRescopePersonalWord,
+} from "@/notes/proofing/status"
+import type { PersonalWord, ProofingLanguage } from "@/notes/proofing/types"
+import { toast } from "@/stores/toast"
+
+import { ANY_LANGUAGE, resolveScope, scopeChange, scopeLabel, scopeValues } from "./proofing-languages"
+
+const NS = "Settings"
+
+const SEARCH_FROM = 6
+
+/** A shared reference so the memo does not re-run every render. */
+const NO_WORDS: readonly PersonalWord[] = []
+
+/** A row's identity while a write about it is in flight. The scope is part of the key since the host keys on both. */
+function rowKey(word: string, language: string | null): string {
+  return `${word}:${language ?? ""}`
+}
+
+/** A scope is stored as the string the word was added with. Removal matches it exactly. */
+export function ProofingWordsDialog({
+  onClose,
+  languages,
+}: {
+  onClose: () => void
+  languages: readonly ProofingLanguage[]
+}) {
+  const t = useT()
+  const st = (key: string, params?: Record<string, string | number>) => t(NS, key, params)
+  const named = useLanguageNamer()
+  const { data, isPending, isError, refetch } = useProofingPersonalWords()
+  const [draft, setDraft] = useState("")
+  const [query, setQuery] = useState("")
+  const [busy, setBusy] = useState<readonly string[]>([])
+
+  const words = data?.words ?? NO_WORDS
+
+  const sorted = useMemo(() => [...words].sort((a, b) => a.word.localeCompare(b.word)), [words])
+
+  const needle = query.trim().toLowerCase()
+  const rows = needle.length === 0 ? sorted : sorted.filter((entry) => entry.word.toLowerCase().includes(needle))
+
+  function hold(key: string) {
+    setBusy((current) => [...current, key])
+  }
+
+  function release(key: string) {
+    setBusy((current) => current.filter((entry) => entry !== key))
+  }
+
+  function warn(error: unknown) {
+    const code = error instanceof ApiError ? error.code : undefined
+    if (code === "proofing_word_not_checkable") toast.warning(st("ProofingPersonalNotAWord"))
+    else if (code === "proofing_word_limit") toast.warning(st("ProofingPersonalFull"))
+    else toast.warning(t("Common", "Error"))
+  }
+
+  function receipt(title: string, undo: () => void) {
+    toast.info(title, { primary: { label: t("Common", "Undo"), onClick: undo } })
+  }
+
+  // The undo is its own write so it never offers a receipt in turn.
+  const dropWord = useRemovePersonalWord({ onError: warn })
+  const restoreWord = useAddPersonalWord({ onError: warn })
+
+  const addWord = useAddPersonalWord({
+    onSuccess: (next, { word }) => {
+      if (next.outcome === "alreadyPresent") {
+        toast.info(st("ProofingPersonalAlreadyAdded"))
+        return
+      }
+      receipt(st("ProofingPersonalAddedFormat", { 0: word }), () => dropWord.mutate({ word, language: null }))
+    },
+    // Restore the word only if the field is still empty so a new draft is not overwritten.
+    onError: (error, { word }) => {
+      setDraft((current) => (current.length === 0 ? word : current))
+      warn(error)
+    },
+  })
+
+  const removeWord = useRemovePersonalWord({
+    onSuccess: (_next, { word, language }) => {
+      receipt(st("ProofingPersonalRemovedFormat", { 0: word }), () => restoreWord.mutate({ word, language }))
+    },
+    onError: warn,
+    onSettled: ({ word, language }) => release(rowKey(word, language)),
+  })
+
+  const rescopeWord = useRescopePersonalWord({
+    onError: warn,
+    onSettled: ({ word, from }) => release(rowKey(word, from)),
+  })
+
+  function add() {
+    const word = draft.trim()
+    if (word.length === 0) return
+    setDraft("")
+    addWord.mutate({ word })
+  }
+
+  function remove(entry: PersonalWord) {
+    hold(rowKey(entry.word, entry.language))
+    removeWord.mutate({ word: entry.word, language: entry.language })
+  }
+
+  function rescope(entry: PersonalWord, chosen: string) {
+    const change = scopeChange(entry.language, chosen, languages)
+    if (!change) return
+    hold(rowKey(entry.word, entry.language))
+    rescopeWord.mutate({ word: entry.word, from: change.from, to: change.to })
+  }
+
+  // Per word since only an unanswered scope adds an option and only to its own row.
+  const scopesFor = (stored: string | null) =>
+    scopeValues(stored, languages).map((value) => ({
+      value,
+      label: value === ANY_LANGUAGE ? st("ProofingScopeAll") : scopeLabel(value, languages, named),
+    }))
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={st("ProofingPersonalTitle")}
+      subtitle={st("ProofingPersonalSubtitle")}
+      closeLabel={t("Common", "Close")}
+      size="md"
+      headerRight={
+        words.length > SEARCH_FROM ? (
+          <SearchField
+            value={query}
+            onChange={setQuery}
+            placeholder={st("ProofingPersonalSearch")}
+            className="w-[172px] shrink-0"
+          />
+        ) : undefined
+      }
+    >
+      {/* No h-full because a percentage height resolves to the content rather than the flex body. */}
+      <div className="flex min-h-0 w-full flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-2 px-5 pb-1">
+          <div className="flex h-[34px] flex-1 items-center gap-2 rounded-md bg-frame-hover px-2.5 focus-within:shadow-[inset_0_0_0_1.5px_var(--accent)]">
+            <AppIcon name="plus" size={15} className="shrink-0 text-ink-icon" strokeWidth={1.8} />
+            <input
+              autoFocus
+              value={draft}
+              maxLength={100}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") add()
+              }}
+              placeholder={st("ProofingPersonalPlaceholder")}
+              aria-label={st("ProofingPersonalPlaceholder")}
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-3"
+            />
+          </div>
+          <Button disabled={draft.trim().length === 0} onClick={add}>
+            {st("ProofingPersonalAdd")}
+          </Button>
+        </div>
+
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-2">
+          {/* A failed load must not look empty. Otherwise users would re-add every word. */}
+          {isPending ? (
+            <ListState message={st("ProofingPersonalLoading")} />
+          ) : isError ? (
+            <ListState
+              message={st("ProofingPersonalFailed")}
+              action={{ label: t("Common", "Retry"), onClick: () => void refetch() }}
+            />
+          ) : rows.length === 0 ? (
+            <ListState
+              message={
+                words.length === 0 ? st("ProofingPersonalEmpty") : st("ProofingPersonalNoMatchFormat", { 0: query })
+              }
+            />
+          ) : (
+            <div className="[&>*+*]:border-t [&>*+*]:border-line">
+              {rows.map((entry) => {
+                const scope = resolveScope(entry.language, languages)
+                const pending = busy.includes(rowKey(entry.word, entry.language))
+                return (
+                  <div key={rowKey(entry.word, entry.language)} className="flex items-center gap-2 py-1.5">
+                    <p className="min-w-0 flex-1 truncate text-[14px] font-[550] text-ink">{entry.word}</p>
+
+                    {scope !== ANY_LANGUAGE && (
+                      <span className="shrink-0 truncate text-[13px] text-ink-3">{scopeLabel(scope, languages, named)}</span>
+                    )}
+
+                    <Menu>
+                      <MenuTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={pending}
+                          aria-label={st("ProofingScopeLabelFormat", { 0: entry.word })}
+                          className="grid size-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-frame-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45"
+                        >
+                          <AppIcon name="ellipsis" size={15} strokeWidth={1.7} />
+                        </button>
+                      </MenuTrigger>
+                      <MenuContent align="end" className={MODAL_MENU_CLASS}>
+                        <MenuSectionLabel>{st("ProofingScopeAppliesTo")}</MenuSectionLabel>
+                        <MenuRadioGroup value={scope} onValueChange={(next) => rescope(entry, next)}>
+                          {scopesFor(entry.language).map((choice) => (
+                            <MenuRadioItem key={choice.value} value={choice.value}>
+                              {choice.label}
+                            </MenuRadioItem>
+                          ))}
+                        </MenuRadioGroup>
+                      </MenuContent>
+                    </Menu>
+
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => remove(entry)}
+                      aria-label={st("ProofingPersonalRemoveFormat", { 0: entry.word })}
+                      className="grid size-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-danger-wash hover:text-danger disabled:pointer-events-none disabled:opacity-45"
+                    >
+                      <AppIcon name="trash-2" size={15} strokeWidth={1.7} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}

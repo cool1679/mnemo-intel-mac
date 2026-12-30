@@ -1,0 +1,18 @@
+{
+  "StudyGoals": {
+    "Title": "Study goals",
+    "Description": "Daily or weekly progress towards study targets.",
+    "CardsReviewed": "Cards reviewed",
+    "SessionsCompleted": "Sessions completed",
+    "MinutesStudied": "Minutes studied",
+    "SettingGoalType": "Period",
+    "SettingGoalTypeDaily": "Daily",
+    "SettingGoalTypeWeekly": "Weekly",
+    "SettingMetric": "Show first",
+    "SettingMetricCards": "Cards",
+    "SettingMetricMinutes": "Minutes",
+    "SettingTargetCards": "Cards a day",
+    "SettingTargetSessions": "Sessions a day",
+    "SettingTargetMinutes": "Minutes a day"
+  }
+}

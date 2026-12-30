@@ -1,0 +1,26 @@
+{
+  "UsageSummary": {
+    "Title": "Uso",
+    "Description": "Inicios de la aplicación, páginas creadas, repasos y tiempo en Mnemo.",
+    "Launches": "Inicios de app (total)",
+    "NotesCreated": "Páginas creadas (total)",
+    "CardsReviewedMetric": "Tarjetas repasadas",
+    "TimeSpentMetric": "Tiempo dedicado",
+    "Practice": "Tiempo de estudio",
+    "NotesEditor": "Tiempo en Notas",
+    "FlashcardsArea": "Tiempo en Tarjetas de estudio",
+    "LabelWithPeriod": "{0}, {1} días",
+    "DurationSeconds": "{0}s",
+    "DurationMinutes": "{0} min",
+    "DurationHoursMinutes": "{0}h {1}m",
+    "DurationHours": "{0}h",
+    "SettingPeriod": "Período",
+    "SettingPeriod7": "Últimos 7 días",
+    "SettingPeriod14": "Últimos 14 días",
+    "SettingPeriod30": "Últimos 30 días",
+    "SettingPeriod90": "Últimos 90 días",
+    "SettingMetric": "Estadística principal",
+    "SettingMetricReviews": "Tarjetas repasadas",
+    "SettingMetricTime": "Tiempo dedicado"
+  }
+}

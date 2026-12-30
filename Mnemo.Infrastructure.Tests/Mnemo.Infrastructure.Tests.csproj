@@ -1,0 +1,42 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Notes\inline-line-breaks.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Flashcards\Fixtures\Anki\*.apkg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Flashcards\Fixtures\occlusion-generation.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Flashcards\Fixtures\math-split.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Flashcards\Fixtures\ruby-pairs.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mnemo.Infrastructure\Mnemo.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <!-- The adapter tests run on the same fake devices and transport as the engine tests. -->
+  <ItemGroup>
+    <Compile Include="..\Mnemo.Sync.Tests\SyncTestKit.cs" Link="Sync\Shared\SyncTestKit.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\FakeSyncTransport.cs" Link="Sync\Shared\FakeSyncTransport.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\LibraryTestKit.cs" Link="Sync\Shared\LibraryTestKit.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\MemoryAdapter.cs" Link="Sync\Shared\MemoryAdapter.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\BenchFactAttribute.cs" Link="Sync\Shared\BenchFactAttribute.cs" />
+  </ItemGroup>
+
+</Project>

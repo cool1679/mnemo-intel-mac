@@ -1,0 +1,132 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { TextSelection } from 'prosemirror-state';
+import { listNumberKey, listNumberLabels } from '../editor/pipeline/list-numbers';
+
+import { buildNoteEditState, editorPlugins } from './build-edit-state';
+import { editorSchema } from '../editor/schema';
+import { block, span } from '../editor/mapper/fixtures';
+import type { Block, BlockType } from '../model/types';
+
+describe('buildNoteEditState', () => {
+  it('turns ordinary blocks into a checked editable state', () => {
+    const result = buildNoteEditState([
+      block('Heading1', [span('Title', { bold: true })]),
+      block('Text', [span('a paragraph')]),
+      block('NumberedList', [span('one')]),
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(() => result.state.doc.check()).not.toThrow();
+    expect(result.state.doc.childCount).toBe(3);
+  });
+
+  it('seeds an empty note rather than quarantining it', () => {
+    const result = buildNoteEditState([]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.doc.childCount).toBe(1);
+  });
+
+  it('quarantines unrepresentable content exactly as the read path does', () => {
+    const mismatched: Block = block('Code', [span('x')], { kind: 'checklist', checked: true });
+    const result = buildNoteEditState([mismatched]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason.message).toBeTruthy();
+  });
+
+  it('reports an unmapped wire type as quarantine, not a crash', () => {
+    const alien: Block = { ...block('Text', [span('x')]), type: 'Nonesuch' as BlockType };
+    expect(buildNoteEditState([alien]).ok).toBe(false);
+  });
+});
+
+describe('editorPlugins wiring', () => {
+  it('wires the full stack in precedence order', () => {
+    const { registry, inline } = editorSchema();
+    const plugins = editorPlugins(registry, inline);
+    expect(plugins).toHaveLength(47);
+    expect(plugins[0].props.handleDOMEvents?.keydown).toBeTypeOf('function');
+    expect(plugins[1].props.handleDOMEvents?.keydown).toBeTypeOf('function');
+    expect(plugins[2].props.handleDOMEvents?.mousedown).toBeTypeOf('function');
+    expect(plugins[3].props.handleDOMEvents?.dragstart).toBeTypeOf('function');
+    expect(plugins[4].props.handlePaste).toBeTypeOf('function');
+    expect(plugins[5].props.handleDOMEvents?.copy).toBeTypeOf('function');
+    expect(plugins[6].props.handleKeyDown).toBeTypeOf('function');
+    expect(plugins[7].props.handleKeyDown).toBeTypeOf('function');
+    expect(plugins[11].props.handleTextInput).toBeTypeOf('function');
+    expect(plugins[12].props.handleTextInput).toBeTypeOf('function');
+    expect(plugins[14].props.handleTextInput).toBeTypeOf('function');
+    expect(plugins.at(-1)?.spec.view).toBeTypeOf('function');
+    expect(plugins.at(-2)?.spec.view).toBeTypeOf('function');
+    expect(plugins.at(-3)?.spec.appendTransaction).toBeTypeOf('function');
+  });
+
+  it('gives a block created by an edit its own identity', () => {
+    const result = buildNoteEditState([block('Text', [span('hi')])]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const bare = result.state.schema.nodes.paragraph.create(
+      null,
+      result.state.schema.nodes.line.create(),
+    );
+    const next = result.state.apply(result.state.tr.insert(result.state.doc.content.size, bare));
+
+    const created = next.doc.child(next.doc.childCount - 1);
+    expect(String(created.attrs.sid)).not.toBe('');
+    expect(String(created.attrs.id)).not.toBe('');
+  });
+
+  it('runs the invariant pipeline on an edit, text typed into a heading turns bold', () => {
+    const result = buildNoteEditState([block('Heading2', [span('hi')])]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const next = result.state.apply(result.state.tr.insertText('!', 4));
+    const heading = next.doc.firstChild!;
+    expect(heading.textContent).toBe('hi!');
+    let allBold = true;
+    heading.firstChild!.forEach((child) => {
+      if (child.isText && !child.marks.some((m) => m.type.name === 'strong')) allBold = false;
+    });
+    expect(allBold).toBe(true);
+  });
+
+  it('wires the numbered-list plugin so ordered items get numbers', () => {
+    const result = buildNoteEditState([
+      block('NumberedList', [span('a')]),
+      block('NumberedList', [span('b')]),
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(listNumberKey.getState(result.state)).toBeDefined();
+    expect(listNumberLabels(result.state.doc)).toEqual(['1', '2']);
+  });
+
+  it('wires the markdown input trigger so "# " converts a paragraph to a heading', () => {
+    const result = buildNoteEditState([block('Text', [span('#')])]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const caret = 3;
+    const withCaret = result.state.apply(
+      result.state.tr.setSelection(TextSelection.create(result.state.doc, caret)),
+    );
+    const view = {
+      state: withCaret,
+      dispatch(tr: import('prosemirror-state').Transaction) {
+        view.state = view.state.apply(tr);
+      },
+    };
+    const handled = withCaret.plugins.some(
+      (plugin) =>
+        (
+          plugin.props as unknown as {
+            handleTextInput?: (v: typeof view, from: number, to: number, text: string) => boolean;
+          }
+        ).handleTextInput?.(view, caret, caret, ' ') === true,
+    );
+    expect(handled).toBe(true);
+    expect(view.state.doc.firstChild!.type.name).toBe('heading');
+  });
+});

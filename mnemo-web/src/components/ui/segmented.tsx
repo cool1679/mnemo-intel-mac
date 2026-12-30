@@ -1,0 +1,104 @@
+import { useLayoutEffect, useRef, useState } from "react"
+
+import { AppIcon } from "@/components/icon/AppIcon"
+import type { IconName } from "@/components/icon/icon-registry"
+import { rovingIndex } from "@/lib/roving"
+import { cn } from "@/lib/utils"
+
+import { DISABLED, FOCUS } from "./interaction"
+import { Tooltip } from "./tooltip"
+
+export interface SegmentedOption<T extends string> {
+  value: T
+  label: string
+  icon?: IconName
+  disabled?: boolean
+  detail?: string
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  mono,
+  className,
+}: {
+  value: T
+  options: readonly SegmentedOption<T>[]
+  onChange: (next: T) => void
+  label: string
+  mono?: boolean
+  className?: string
+}) {
+  const checkedIndex = options.findIndex((option) => option.value === value)
+
+  const rail = useRef<HTMLDivElement>(null)
+  const [chip, setChip] = useState<{ left: number; width: number } | null>(null)
+
+  useLayoutEffect(() => {
+    const el = rail.current
+    if (!el) return
+    const measure = () => {
+      const target = el.querySelectorAll<HTMLElement>('[role="radio"]')[checkedIndex]
+      setChip(target ? { left: target.offsetLeft, width: target.offsetWidth } : null)
+    }
+    measure()
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    el.querySelectorAll('[role="radio"]').forEach((option) => observer.observe(option))
+    return () => observer.disconnect()
+  }, [checkedIndex, options.length])
+
+  return (
+    <div
+      ref={rail}
+      role="radiogroup"
+      aria-label={label}
+      className={cn("relative flex h-8 items-center rounded-md bg-frame p-0.5", className)}
+    >
+      {chip ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-0.5 bottom-0.5 rounded-sm bg-surface-float shadow-[0_1px_2px_oklch(0_0_0/0.1)] transition-[left,width] duration-[var(--duration-segment)] ease-[var(--ease-segment)]"
+          style={{ left: chip.left, width: chip.width }}
+        />
+      ) : null}
+      {options.map((option, index) => {
+        const on = option.value === value
+        const isTabStop = checkedIndex === -1 ? index === 0 : on
+        return (
+          <Tooltip key={option.value} label={option.detail ? option.label : ""} detail={option.detail}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={option.disabled}
+              tabIndex={isTabStop ? 0 : -1}
+              onKeyDown={(event) => {
+                const at = rovingIndex(event.key, index, options.length, (i) => Boolean(options[i].disabled))
+                if (at === null) return
+                event.preventDefault()
+                onChange(options[at].value)
+                rail.current?.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus()
+              }}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                "relative z-[1] flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm px-3",
+                "whitespace-nowrap transition-colors duration-[var(--duration-fast)]",
+                FOCUS,
+                DISABLED,
+                mono ? "font-mono text-[11.5px]" : "text-[13px] font-medium",
+                on ? "text-ink" : "text-ink-3 hover:text-ink-2",
+              )}
+            >
+              {option.icon ? <AppIcon name={option.icon} size={14} strokeWidth={1.8} /> : null}
+              {option.label}
+            </button>
+          </Tooltip>
+        )
+      })}
+    </div>
+  )
+}

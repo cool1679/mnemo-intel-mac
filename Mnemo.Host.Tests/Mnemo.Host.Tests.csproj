@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mnemo.Host\Mnemo.Host.csproj" />
+  </ItemGroup>
+
+  <!-- The sync fakes are shared with the engine tests rather than copied. -->
+  <ItemGroup>
+    <Compile Include="..\Mnemo.Sync.Tests\FakeSyncTransport.cs" Link="Sync\Shared\FakeSyncTransport.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\MemorySecretStore.cs" Link="Sync\Shared\MemorySecretStore.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\MemoryAdapter.cs" Link="Sync\Shared\MemoryAdapter.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\FakeDriveHandler.cs" Link="Sync\Shared\FakeDriveHandler.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\FakeDriveHandler.Uploads.cs" Link="Sync\Shared\FakeDriveHandler.Uploads.cs" />
+    <Compile Include="..\Mnemo.Sync.Tests\FakeDriveDoubles.cs" Link="Sync\Shared\FakeDriveDoubles.cs" />
+  </ItemGroup>
+
+</Project>
